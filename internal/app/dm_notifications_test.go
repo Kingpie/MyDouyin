@@ -384,3 +384,43 @@ func TestDMHistoryLoadOlder(t *testing.T) {
 		t.Fatalf("missing done indicator: %q", tt.Texts())
 	}
 }
+
+func TestDMHistoryAutoLoadOnScrollTop(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	var msgs []dy.Message
+	for i := range 30 {
+		msgs = append(msgs, dy.Message{
+			ServerID: uint64(100 + i),
+			Order:    uint64(100 + i),
+			Text:     "msg",
+			Time:     now.Add(time.Duration(i) * time.Second),
+		})
+	}
+	chat := dy.Chat{ID: "chat:autoscroll", Peer: dy.User{Name: "Eve"}, Msgs: msgs}
+	pollTestDMs(t, a, chat)
+	a.openDMTarget(chat.ID)
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	called := false
+	a.fetchDMHistory = func(_ dy.Chat, anchor uint64) ([]dy.Message, uint64, bool, error) {
+		called = true
+		return []dy.Message{{ServerID: 1, Order: 1, Text: "older-msg", Time: now.Add(-time.Hour)}}, 0, false, nil
+	}
+
+	tt := newTester(a)
+	tt.Frame() // first frame: scrolls to bottom (MaxY > 0)
+	st := a.dmHistoryState(a.dms, chat.ID)
+	if !st.inited || st.scroll.MaxY <= 0 {
+		t.Fatalf("expected scrollable chat, got inited=%v maxY=%v", st.inited, st.scroll.MaxY)
+	}
+	if called {
+		t.Fatal("should not auto-load while at bottom")
+	}
+	st.scroll.Y = 10 // user scrolls up near top
+	tt.Frame()
+	drain(t, a, func() bool { return !st.loading })
+	if !called || len(a.dms.chats[0].Msgs) != 31 || a.dms.chats[0].Msgs[0].Text != "older-msg" {
+		t.Fatalf("scroll-up did not auto-load older messages: called=%v len=%d", called, len(a.dms.chats[0].Msgs))
+	}
+}

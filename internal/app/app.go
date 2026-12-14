@@ -880,10 +880,14 @@ type dms struct {
 }
 
 type dmHistoryState struct {
-	anchor  uint64
-	loading bool
-	done    bool
-	err     string
+	anchor     uint64
+	loading    bool
+	done       bool
+	err        string
+	scroll     ui.ScrollState
+	inited     bool
+	prevMaxY   float32
+	keepAnchor bool
 }
 
 func (a *app) saveDMDraft(d *dms) {

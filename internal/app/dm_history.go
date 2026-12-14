@@ -151,7 +151,12 @@ func (a *app) loadOlderDMs(d *dms, ch dy.Chat) {
 			st.anchor = nextAnchor
 			st.done = !more || len(collected) == 0
 			if idx := slices.IndexFunc(d.chats, func(c dy.Chat) bool { return c.ID == ch.ID }); idx >= 0 {
+				before := len(d.chats[idx].Msgs)
 				d.chats[idx].Msgs = mergeDMMessages(d.chats[idx].Msgs, collected)
+				if len(d.chats[idx].Msgs) > before {
+					st.prevMaxY = st.scroll.MaxY
+					st.keepAnchor = true
+				}
 			}
 		})
 	}()

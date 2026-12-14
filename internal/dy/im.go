@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -801,6 +802,11 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
 		}
 	default:
+		raw := string(content)
+		if len(raw) > 1024 {
+			raw = raw[:1024] + "..."
+		}
+		log.Printf("dy: im unknown message kind=%d aweType=%d content=%s", kind, body.AweType, raw)
 		m.Text = "[分享或卡片，请在抖音里查看]"
 	}
 	if m.Text == "" {

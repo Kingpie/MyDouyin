@@ -6155,18 +6155,33 @@ func (a *app) dmReplyInput(c *ui.Context, d *dms, open *dy.Chat) {
 // shared work as its cover, a shared comment with its work's, as Douyin's
 // web page shows them; one clicked plays.
 func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
-	ui.Scroll(c.Key("chat:"+ch.ID)).Grow(1).Padding(8, 14, listFade, 14).Gap(10).Children(func() {
-		if ch.ID != "" {
-			st := d.history[ch.ID]
+	st := a.dmHistoryState(d, ch.ID)
+	sc := ui.Scroll(c.Key("chat:" + ch.ID)).Grow(1).Padding(8, 14, listFade, 14).Gap(10)
+	if st != nil {
+		if !st.inited {
+			st.inited = true
+			st.scroll.Y = math.MaxFloat32
+		}
+		if st.keepAnchor && st.scroll.MaxY > st.prevMaxY {
+			st.scroll.Y += st.scroll.MaxY - st.prevMaxY
+			st.keepAnchor = false
+		}
+		if st.scroll.MaxY > 0 && st.scroll.Y <= 40 && !st.loading && !st.done && st.err == "" {
+			a.loadOlderDMs(d, *ch)
+		}
+		sc.TrackScroll(&st.scroll)
+	}
+	sc.Children(func() {
+		if ch.ID != "" && st != nil {
 			ui.Row(c.Key("dm-history-bar")).Justify(ui.Center).Padding(2, 0).Children(func() {
 				switch {
-				case st != nil && st.loading:
+				case st.loading:
 					ui.Text(c, tl("正在加载更早消息…")).FontSize(11.5).TextColor(pal.faint)
-				case st != nil && st.done:
+				case st.done:
 					ui.Text(c, tl("没有更早的消息了")).FontSize(11.5).TextColor(pal.faint)
-				default:
+				case st.err != "" || st.scroll.MaxY == 0:
 					label := "加载更早消息"
-					if st != nil && st.err != "" {
+					if st.err != "" {
 						label = "加载失败（" + st.err + "），点击重试"
 					}
 					btn := ui.ButtonBase(c.Key("load-older-dms")).Padding(4, 10).Radius(8).FocusRing(false).Label(tl(label))
@@ -6179,6 +6194,8 @@ func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 					if btn.Clicked() {
 						a.loadOlderDMs(d, *ch)
 					}
+				default:
+					ui.Text(c, tl("上滑加载更早消息")).FontSize(11).TextColor(pal.faint)
 				}
 			})
 		}
