@@ -926,6 +926,7 @@ func (a *app) view(c *ui.Context) {
 	a.hubOverlay(c) // 历史 / 全部来源搜索, over whichever mode shows
 	a.quitConfirmDialog(c)
 	a.indicatorElsewhere(c)
+	a.dmTipOverlay(c)
 	a.settleSpeed(c)
 	if a.toast != "" {
 		log.Printf("toast: %s", a.toast)
@@ -6023,6 +6024,9 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 								}
 								ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, tl(ch.Peer.Name)).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).Grow(1)
+									if a.dmWatch != nil && a.dmWatch.unread[ch.ID] > 0 {
+										ui.Box(c).Width(8).Height(8).Radius(4).Background(pal.accent)
+									}
 									ui.Text(c, tl(ago(m.Time, time.Now()))).FontSize(11).TextColor(pal.faint)
 								})
 								text := m.Text
@@ -6466,3 +6470,47 @@ var (
 	iconPinFilled      = fillIcon(pinHeadPath + `<rect x="11.1" y="16.5" width="1.8" height="5.5" rx="0.9"/>`)
 	iconExternalWindow = strokeIcon(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
 )
+
+func (a *app) dmTipOverlay(c *ui.Context) {
+	tip := a.dmTip
+	if tip == nil || a.quitting || a.dmPrefs.Disabled || a.loginOpen || a.settingsOpen {
+		return
+	}
+	if acc := a.dmAccount(); acc != "" && tip.account != "" && acc != tip.account {
+		a.dmTip = nil
+		return
+	}
+	rem := tip.expires.Sub(a.clockNow())
+	if rem <= 0 {
+		a.dmTip = nil
+		return
+	}
+	c.After(rem)
+	card := ui.ButtonBase(c.Key("dm-tip")).Absolute().Top(56).Right(16).Width(316).
+		Row().Padding(12, 14).Gap(10).AlignItems(ui.Center).Radius(12).
+		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).
+		Cursor(ui.CursorPointer).FocusRing(false).Label(rawStr(tip.title))
+	if card.Hovered() {
+		card.Background(pal.raised)
+	}
+	var closed bool
+	card.Children(func() {
+		a.avatar(c, pal, tip.avatar, tip.title, 40)
+		ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, rawStr(tip.title)).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).Grow(1)
+				ui.Text(c, tl("私信")).FontSize(10.5).FontWeight(600).TextColor(pal.accent)
+			})
+			ui.Text(c, rawStr(tip.body)).FontSize(12).TextColor(pal.muted).SingleLine()
+		})
+		closed = iconButton(c.Key("dm-tip-close"), iconClose, 14, pal.muted, "关闭提示").Clicked()
+	})
+	if closed {
+		a.dmTip = nil
+	} else if card.Clicked() {
+		target := tip.target
+		a.dmTip = nil
+		a.switchMode(modeDouyin)
+		a.openDMTarget(target)
+	}
+}

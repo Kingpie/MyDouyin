@@ -435,6 +435,7 @@ type app struct {
 	dmFetching      bool
 	dmPrefs         dmNotificationSettings
 	dmWatch         *dmWatch
+	dmTip           *dmTip
 	dmLaunch        string
 	dmNotify        func(mygo.NotificationOptions)
 	trayDMCount     int

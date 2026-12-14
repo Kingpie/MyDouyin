@@ -14,14 +14,13 @@ import (
 	"douyin/internal/dy"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/ui"
 )
 
 func dmTestApp(t *testing.T) (*app, *[]mygo.NotificationOptions) {
 	t.Helper()
 	var notices []mygo.NotificationOptions
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, signedIn: true, me: dy.User{ID: "A"}, posted: make(chan func(), 16), paused: true})
-	a.dmPrefs = dmNotificationSettings{Enabled: true, Start: "23:00", End: "08:00"}
+	a.dmPrefs = dmNotificationSettings{}
 	a.dmNotify = func(n mygo.NotificationOptions) { notices = append(notices, n) }
 	a.now = func() time.Time { return time.Date(2026, 8, 5, 12, 0, 0, 0, time.Local) }
 	t.Cleanup(a.stopDMWatch)
@@ -170,7 +169,7 @@ func TestDMNotificationSessionAndBackoff(t *testing.T) {
 	if len(*notices) != 1 || (*notices)[0].ID != "dy-dm:B:chat" {
 		t.Fatalf("new account: %+v", *notices)
 	}
-	a.dmPrefs.Enabled = false
+	a.dmPrefs.Disabled = true
 	a.syncDMWatch()
 	if a.dmWatch != nil || a.dmUnread() != 0 {
 		t.Fatal("disabled watch left active")
@@ -226,12 +225,11 @@ func TestDMNotificationTray(t *testing.T) {
 				return tr, nil
 			}
 			a.setAlwaysShowTray(true)
-			a.dmPrefs.Quiet, a.dmPrefs.Start, a.dmPrefs.End = true, "12:00", "14:00"
 			pollTestDMs(t, a)
 			chat := dy.Chat{ID: "x", Msgs: []dy.Message{{Text: "hello", Time: a.clockNow()}}}
 			pollTestDMs(t, a, chat)
 			icon, err := png.Decode(bytes.NewReader(tr.icon))
-			if err != nil || bytes.Equal(tr.icon, trayPNG) || tr.tip != "MyDouyin (1 条未读私信)" || len(*notices) != 0 {
+			if err != nil || bytes.Equal(tr.icon, trayPNG) || tr.tip != "MyDouyin (1 条未读私信)" || len(*notices) != 1 {
 				t.Fatalf("badge %v, tooltip %q, notices %v", err, tr.tip, *notices)
 			}
 			r, g, b, _ := icon.At(24, 7).RGBA()
@@ -274,29 +272,20 @@ func TestDMNotificationSettings(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 	a.loadSettings(file)
-	if a.dmPrefs.Enabled || a.dmPrefs.Start != "23:00" || a.dmPrefs.End != "08:00" {
+	if a.dmPrefs.Disabled {
 		t.Fatalf("defaults: %+v", a.dmPrefs)
 	}
 	tt := newTester(a)
 	tt.SetRegion(i18n.Region{Locale: "en-GB", HourCycle: 24})
 	a.openModeSettings(modeDouyin)
 	tt.Frame()
+	if _, ok := tt.Find("私信免打扰开关"); ok {
+		t.Fatal("quiet hours toggle should be removed")
+	}
 	click(t, tt, "抖音私信桌面通知开关")
-	click(t, tt, "私信免打扰开关")
-	for _, text := range []string{"免打扰开始时间", "免打扰结束时间"} {
-		if _, ok := tt.Find(text); !ok {
-			t.Fatalf("missing %s: %q", text, tt.Texts())
-		}
+	if !a.dmPrefs.Disabled {
+		t.Fatal("toggle did not disable DM notifications")
 	}
-	if !a.dmPrefs.Enabled || !a.dmPrefs.Quiet {
-		t.Fatal("toggles did not update")
-	}
-	click(t, tt, "23")
-	tt.Key(0, ui.KeyDown)
-	if a.dmPrefs.Start != "22:00" {
-		t.Fatalf("time input did not update: %+v", a.dmPrefs)
-	}
-	a.dmPrefs.End = "14:30"
 	a.saveSettings()
 	if err := a.flushSettings(); err != nil {
 		t.Fatal(err)
@@ -306,23 +295,51 @@ func TestDMNotificationSettings(t *testing.T) {
 	if b.dmPrefs != a.dmPrefs {
 		t.Fatalf("saved %+v, loaded %+v", a.dmPrefs, b.dmPrefs)
 	}
-	p := b.dmPrefs
-	for _, tc := range []struct {
-		start, end, at string
-		want           bool
-	}{
-		{"23:00", "08:00", "22:59", false}, {"23:00", "08:00", "23:00", true}, {"23:00", "08:00", "07:59", true}, {"23:00", "08:00", "08:00", false},
-		{"12:15", "14:30", "12:14", false}, {"12:15", "14:30", "12:15", true}, {"12:15", "14:30", "14:29", true}, {"12:15", "14:30", "14:30", false}, {"12:15", "12:15", "12:15", false},
-	} {
-		p.Start, p.End = tc.start, tc.end
-		now, _ := time.Parse("15:04", tc.at)
-		if p.quietAt(now) != tc.want {
-			t.Errorf("quiet hours %+v", tc)
-		}
+}
+
+func TestDMTopBarBadge(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	chat := dy.Chat{ID: "0:1:2", Peer: dy.User{Name: "Li"}, Msgs: []dy.Message{{Text: "hi", Time: now.Add(-time.Minute)}}}
+	pollTestDMs(t, a, chat)
+	tt := newTester(a)
+	tt.Frame()
+	if _, ok := tt.Find("1"); ok {
+		t.Fatal("unexpected unread badge before new DM")
 	}
-	p.Start, p.End = "24:00", "9:99"
-	p.normalize()
-	if p.Start != "23:00" || p.End != "08:00" {
-		t.Fatalf("malformed times: %+v", p)
+	chat.Msgs = append(chat.Msgs, dy.Message{Text: "new", Time: now})
+	pollTestDMs(t, a, chat)
+	tt.Frame()
+	if _, ok := tt.Find("1"); !ok {
+		t.Fatalf("missing DM unread badge in top bar: %q", tt.Texts())
+	}
+}
+
+func TestDMTipPopup(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	chat := dy.Chat{ID: "chat:tip", Peer: dy.User{Name: "Alice"}, Msgs: []dy.Message{{Text: "old", Time: now.Add(-time.Minute)}}}
+	pollTestDMs(t, a, chat)
+	chat.Msgs = append(chat.Msgs, dy.Message{Text: "你好呀", Time: now})
+	pollTestDMs(t, a, chat)
+	if a.dmTip == nil || a.dmTip.title != "Alice" || a.dmTip.body != "你好呀" {
+		t.Fatalf("unexpected dmTip: %+v", a.dmTip)
+	}
+	tt := newTester(a)
+	tt.Frame()
+	if _, ok := tt.Find("你好呀"); !ok {
+		t.Fatalf("tip body not rendered: %q", tt.Texts())
+	}
+	click(t, tt, "关闭提示")
+	if a.dmTip != nil {
+		t.Fatal("close button did not dismiss dmTip")
+	}
+	chat.Msgs = append(chat.Msgs, dy.Message{Text: "第二条", Time: now.Add(time.Second)})
+	pollTestDMs(t, a, chat)
+	tt.Frame()
+	click(t, tt, "Alice")
+	drain(t, a, func() bool { return !a.dmFetching })
+	if a.dmTip != nil || a.dms == nil || a.dms.open != 0 {
+		t.Fatalf("clicking tip did not open chat: tip=%+v dms=%+v", a.dmTip, a.dms)
 	}
 }

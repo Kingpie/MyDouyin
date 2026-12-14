@@ -16,7 +16,7 @@ import (
 
 const (
 	dmNoticePrefix = "dy-dm:"
-	dmPollInterval = 40 * time.Second
+	dmPollInterval = 5 * time.Second
 )
 
 // Only the UI thread touches a watch. Both a timer already posted to the
@@ -43,6 +43,15 @@ type dmCursor struct {
 
 type dmKey struct{ sender, text, share string }
 
+type dmTip struct {
+	account string
+	target  string
+	avatar  string
+	title   string
+	body    string
+	expires time.Time
+}
+
 func (a *app) dmAccount() string {
 	if a.isTikTok() {
 		if a.dySnap != nil {
@@ -62,6 +71,7 @@ func (a *app) dmSignedIn() bool {
 
 func (a *app) stopDMWatch() {
 	a.dmLaunch = ""
+	a.dmTip = nil
 	if w := a.dmWatch; w != nil {
 		a.dmWatch = nil
 		if w.timer != nil {
@@ -81,7 +91,7 @@ var dmLoginChanged func(*app)
 func init() { dmLoginChanged = (*app).syncDMWatch }
 
 func (a *app) syncDMWatch() {
-	if a.quitting || !a.dmPrefs.Enabled {
+	if a.quitting || a.dmPrefs.Disabled {
 		a.stopDMWatch()
 		return
 	}
@@ -106,7 +116,7 @@ func (a *app) syncDMWatch() {
 }
 
 func (a *app) finishDMPoll(w *dmWatch, account string, chats []dy.Chat, err error, started time.Time) {
-	if !a.dmPrefs.Enabled || !a.dmSignedIn() {
+	if a.dmPrefs.Disabled || !a.dmSignedIn() {
 		a.stopDMWatch()
 		return
 	}
@@ -154,7 +164,7 @@ func (a *app) readingDM() string {
 func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 	reading := a.readingDM()
 	var count, conversations int
-	var target, name string
+	var target, name, avatar string
 	var latest dy.Message
 	for _, ch := range chats {
 		if ch.ID == "" {
@@ -183,6 +193,7 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 			if !m.Time.Before(latest.Time) {
 				target, latest = ch.ID, m
 				name = cmp.Or(ch.Peer.Name, m.Sender.Name, tl("抖音私信"))
+				avatar = cmp.Or(ch.Peer.Avatar, m.Sender.Avatar)
 			}
 		}
 		w.seen[ch.ID] = cursor
@@ -193,16 +204,13 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 		}
 	}
 	if w.baseline.IsZero() {
-		w.baseline = started.Truncate(time.Millisecond)
+		w.baseline = started.Add(-30 * time.Second).Truncate(time.Millisecond)
 	}
 	if count == 0 {
 		return
 	}
 	w.total += count
 	a.syncTray()
-	if a.dmPrefs.quietAt(a.clockNow()) {
-		return
-	}
 	preview := cmp.Or(latest.Text, latest.Share.Title)
 	if preview == "" {
 		preview = tl(onOff(latest.Sticker != nil, "[表情]", "[分享]"))
@@ -222,15 +230,29 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 	} else if count > 1 {
 		title = fmt.Sprintf(tl("%s · %d 条新私信"), name, count)
 	}
+	a.dmTip = &dmTip{
+		account: w.account,
+		target:  target,
+		avatar:  avatar,
+		title:   title,
+		body:    preview,
+		expires: a.clockNow().Add(8 * time.Second),
+	}
 	opts := mygo.NotificationOptions{ID: dmNoticePrefix + w.account + ":" + target, Title: rawStr(title), Body: rawStr(preview)}
 	if a.dmNotify != nil {
 		a.dmNotify(opts)
-	} else if a.win != nil && mygo.NotificationsSupported() {
-		go func() {
-			if err := mygo.NewNotification(opts).ShowContext(w.ctx); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) && !errors.Is(err, context.Canceled) {
-				log.Printf("douyin: DM notification: %v", err)
-			}
-		}()
+	} else {
+		if dmSoundPlaysSeparately {
+			opts.Silent = true
+			playDMNotifySound()
+		}
+		if a.win != nil && mygo.NotificationsSupported() {
+			go func() {
+				if err := mygo.NewNotification(opts).ShowContext(w.ctx); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) && !errors.Is(err, context.Canceled) {
+					log.Printf("douyin: DM notification: %v", err)
+				}
+			}()
+		}
 	}
 }
 
@@ -242,7 +264,11 @@ func (a *app) readDMs(id string) {
 	if id == "" {
 		clear(w.unread)
 		w.total = 0
+		a.dmTip = nil
 	} else {
+		if a.dmTip != nil && a.dmTip.target == id {
+			a.dmTip = nil
+		}
 		if w.unread[id] == 0 {
 			return
 		}
@@ -265,7 +291,7 @@ func (a *app) openDMNotice(id string) bool {
 	if account == "" && a.dmWatch != nil {
 		account = a.dmWatch.account
 	}
-	if account == "" && a.dmPrefs.Enabled && (a.acctBusy || a.dmSignedIn()) {
+	if account == "" && !a.dmPrefs.Disabled && (a.acctBusy || a.dmSignedIn()) {
 		a.dmLaunch = id
 		return true
 	}
@@ -287,7 +313,7 @@ func (a *app) openDMNotice(id string) bool {
 }
 
 func (a *app) openDMTarget(target string) {
-	a.sheet, a.notes = nil, nil
+	a.sheet, a.notes, a.dmTip = nil, nil, nil
 	d := a.dms
 	if d == nil || d.account != a.me.ID && a.me.ID != "" {
 		d = &dms{open: -1, loading: true, account: a.me.ID}

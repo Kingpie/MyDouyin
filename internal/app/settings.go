@@ -2761,71 +2761,23 @@ func (a *app) settingsAboutBody(s *settingsUI) {
 }
 
 type dmNotificationSettings struct {
-	Enabled bool   `json:"enabled"`
-	Quiet   bool   `json:"quiet"`
-	Start   string `json:"start"`
-	End     string `json:"end"`
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 func (p dmNotificationSettings) withDefaults() dmNotificationSettings {
-	if p.Start == "" {
-		p.Start = "23:00"
-	}
-	if p.End == "" {
-		p.End = "08:00"
-	}
 	return p
 }
 
-func (p *dmNotificationSettings) normalize() {
-	if _, err := time.Parse("15:04", p.Start); err != nil || len(p.Start) != 5 {
-		p.Start = ""
-	}
-	if _, err := time.Parse("15:04", p.End); err != nil || len(p.End) != 5 {
-		p.End = ""
-	}
-	*p = p.withDefaults()
-}
-
-func (p dmNotificationSettings) quietAt(now time.Time) bool {
-	if !p.Quiet || p.Start == p.End {
-		return false
-	}
-	t := now.Format("15:04")
-	if p.Start < p.End {
-		return p.Start <= t && t < p.End
-	}
-	return t >= p.Start || t < p.End
-}
+func (p *dmNotificationSettings) normalize() {}
 
 func (a *app) dmNotificationRows(s *settingsUI) {
 	c, p := s.c, &a.dmPrefs
-	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览和托盘未读提示", func() {
-		if ui.Switch(c.Key("dmNotifications"), &p.Enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
+	enabled := !p.Disabled
+	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览、声音和托盘未读提示", func() {
+		if ui.Switch(c.Key("dmNotifications"), &enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
+			p.Disabled = !enabled
 			a.syncDMWatch()
 		}
-	})
-	if !p.Enabled {
-		return
-	}
-	s.row("私信免打扰时段", "仅保留托盘未读提示，不弹出桌面通知", func() {
-		ui.Switch(c.Key("dmQuiet"), &p.Quiet).Label(tl("私信免打扰开关"))
-	})
-	if !p.Quiet {
-		return
-	}
-	s.row("免打扰时间", "按本地时间，可跨午夜。起止时间相同时不静音", func() {
-		input := func(key, label string, value *string) {
-			t, _ := time.Parse("15:04", *value)
-			if ui.TimeInput(c.Key(key), &t).Label(tl(label)).Changed() {
-				*value = t.Format("15:04")
-			}
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			input("dmQuietStart", "免打扰开始时间", &p.Start)
-			ui.Text(c, "–").TextColor(pal.muted)
-			input("dmQuietEnd", "免打扰结束时间", &p.End)
-		})
 	})
 }
 
