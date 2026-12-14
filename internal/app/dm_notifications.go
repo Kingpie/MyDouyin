@@ -73,6 +73,7 @@ func (a *app) dmSignedIn() bool {
 func (a *app) stopDMWatch() {
 	a.dmLaunch = ""
 	a.closeDMTip()
+	a.stopDMVoice()
 	if w := a.dmWatch; w != nil {
 		a.dmWatch = nil
 		if w.timer != nil {

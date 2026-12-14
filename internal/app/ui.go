@@ -6233,6 +6233,8 @@ func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.
 	switch {
 	case m.Sticker != nil:
 		a.chatSticker(c, m.Sticker, m.Text, pal.muted)
+	case m.Voice != nil:
+		a.chatVoice(c, m, bg, ink, when)
 	case s.ID == "":
 		ui.Column(c).MaxWidth(250).Padding(8, 12).Radius(12).Background(bg).Gap(3).Children(func() {
 			a.chatText(c, m.Text, 13.5, ink).Selectable()
@@ -6644,4 +6646,84 @@ func (a *app) dmTipCard(c *ui.Context, tip *dmTip, window bool) {
 		a.openDMTarget(target)
 		a.redraw()
 	}
+}
+
+func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {
+	key := dmVoiceKey(m)
+	v := a.dmVoice
+	active := v != nil && v.key == key
+	secs := max(1, int((m.Voice.Duration.Milliseconds()+500)/1000))
+	if m.Voice.Duration <= 0 {
+		secs = 0
+	}
+	durLabel := "语音"
+	if secs > 0 {
+		durLabel = fmt.Sprintf("%d\"", secs)
+	}
+	stateText := "点击播放"
+	icon := "▶"
+	if active {
+		switch {
+		case v.loading:
+			icon = "…"
+			stateText = "加载中…"
+		case v.playing:
+			icon = "■"
+			stateText = "播放中…"
+		case v.err != "":
+			icon = "!"
+			stateText = "播放失败，点击重试"
+		}
+	}
+	width := float32(min(220, 120+secs*5))
+	ui.Column(c).MaxWidth(250).Gap(4).Children(func() {
+		b := ui.ButtonBase(c.Key("voice:" + key)).Width(width).Padding(8, 12).Radius(12).Background(bg).
+			Row().Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false).Label(tl(m.Text))
+		var actPlay, actDownload, actCopyURL, actCopyText bool
+		b.ContextMenu(func(menu *ui.Menu) {
+			playLabel := onOff(active && v.playing, "停止播放", "播放语音")
+			actPlay = menu.Item(tl(playLabel)).Chosen()
+			actDownload = menu.Item(tl("下载语音")).Chosen()
+			if len(m.Voice.URLs) > 0 {
+				actCopyURL = menu.Item(tl("复制语音链接")).Chosen()
+			}
+			if m.Voice.Text != "" {
+				actCopyText = menu.Item(tl("复制语音文字")).Chosen()
+			}
+		})
+		b.Children(func() {
+			ui.Text(c, rawStr(icon)).FontSize(12).FontWeight(700).TextColor(ink)
+			ui.Text(c, rawStr(durLabel)).FontSize(13).FontWeight(600).TextColor(ink)
+			ui.Text(c, tl(stateText)).FontSize(11.5).TextColor(when).Grow(1).TextAlign(ui.End)
+		})
+		switch {
+		case actPlay:
+			a.toggleDMVoice(m)
+		case actDownload:
+			a.downloadDMVoice(m)
+		case actCopyURL:
+			if err := copyText(m.Voice.URLs[0]); err != nil {
+				a.toast = "复制失败：" + err.Error()
+			} else {
+				a.toast = "已复制语音链接"
+			}
+		case actCopyText:
+			if err := copyText(m.Voice.Text); err != nil {
+				a.toast = "复制失败：" + err.Error()
+			} else {
+				a.toast = "已复制语音文字"
+			}
+		case b.Clicked():
+			a.toggleDMVoice(m)
+		}
+		if m.Voice.Text != "" {
+			ui.Column(c).Padding(6, 10).Radius(10).Background(pal.press).Children(func() {
+				a.chatText(c, m.Voice.Text, 12.5, pal.text).Selectable()
+			})
+		}
+		if active && v.err != "" {
+			ui.Text(c, rawStr(v.err)).FontSize(11).TextColor(pal.accent).MaxWidth(240)
+		}
+		ui.Text(c, tl(ago(m.Time, time.Now()))).FontSize(10).TextColor(pal.faint).Margin(0, 4)
+	})
 }

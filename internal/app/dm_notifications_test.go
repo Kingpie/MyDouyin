@@ -423,3 +423,29 @@ func TestDMHistoryAutoLoadOnScrollTop(t *testing.T) {
 		t.Fatalf("scroll-up did not auto-load older messages: called=%v len=%d", called, len(a.dms.chats[0].Msgs))
 	}
 }
+
+func TestDMVoiceBubble(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	chat := dy.Chat{
+		ID:   "chat:voice",
+		Peer: dy.User{Name: "VoicePeer"},
+		Msgs: []dy.Message{{
+			ServerID: 99,
+			Text:     `[语音 5"]`,
+			Time:     now,
+			Voice:    &dy.Voice{URLs: []string{"https://example.com/a.mpeg"}, Duration: 4803 * time.Millisecond, Text: "你好语音"},
+		}},
+	}
+	pollTestDMs(t, a, chat)
+	a.openDMTarget(chat.ID)
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	tt := newTester(a)
+	tt.Frame()
+	for _, want := range []string{`5"`, "点击播放", "你好语音"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("missing %q in voice bubble: %q", want, tt.Texts())
+		}
+	}
+}

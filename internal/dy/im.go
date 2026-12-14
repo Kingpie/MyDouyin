@@ -205,7 +205,15 @@ type Message struct {
 	Text      string
 	Share     Share // what it shares, its ID "" for none
 	Sticker   *Sticker
+	Voice     *Voice
 	Time      time.Time
+}
+
+// Voice is a direct-message audio clip (kind 17).
+type Voice struct {
+	URLs     []string
+	Duration time.Duration
+	Text     string // ai_audio_text if Douyin transcribed it
 }
 
 // Sticker is a standalone DM emoji with the preview addresses supplied by Douyin.
@@ -759,6 +767,9 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		Animate struct {
 			Static addr `json:"static_url"`
 		} `json:"animate_url"`
+		ResourceURL addr   `json:"resource_url"`
+		DurationMS  int64  `json:"duration"`
+		AIAudioText string `json:"ai_audio_text"`
 	}
 	json.Unmarshal(content, &body)
 	body.Tips = body.imTip.text()
@@ -771,6 +782,25 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		m.Text = "[视频]"
 	case kind == 150:
 		m.Text = strings.TrimSpace("[文件] " + body.FileName)
+	case kind == 17:
+		var urls []string
+		for _, raw := range body.ResourceURL.URLs {
+			u, err := url.Parse(raw)
+			if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
+				urls = append(urls, raw)
+			}
+		}
+		dur := time.Duration(body.DurationMS) * time.Millisecond
+		if body.DurationMS > 0 {
+			m.Text = fmt.Sprintf("[语音 %d\"]", max(1, int((body.DurationMS+500)/1000)))
+		} else {
+			m.Text = "[语音]"
+		}
+		m.Voice = &Voice{
+			URLs:     urls,
+			Duration: dur,
+			Text:     strings.TrimSpace(body.AIAudioText),
+		}
 	case kind == 5 || kind == 51 || body.AweType >= 500 && body.AweType <= 508 || body.AweType == 510:
 		m.Text = strings.TrimSpace("[表情] " + body.Name)
 		var urls []string

@@ -472,6 +472,24 @@ func TestChatHistory(t *testing.T) {
 	}
 }
 
+func TestChatVoiceDecode(t *testing.T) {
+	raw := pb(nil).
+		uint(3, 2001).
+		uint(6, 17).
+		uint(7, 20).
+		str(8, `{"resource_url":{"uri":"douyin-user-audio-file/a.mpeg","url_list":["https://sf9-sign.douyinstatic.com/a.mpeg"]},"duration":4803,"ai_audio_text":"测试语音"}`).
+		uint(10, 1700000000000).
+		str(14, "peer")
+	m, ok, err := parseIMMessage(raw, 10, "me", false)
+	if err != nil || !ok || m.Voice == nil {
+		t.Fatalf("parseIMMessage = %+v, ok=%v, err=%v", m, ok, err)
+	}
+	if m.Text != `[语音 5"]` || m.Voice.Duration != 4803*time.Millisecond || m.Voice.Text != "测试语音" ||
+		len(m.Voice.URLs) != 1 || m.Voice.URLs[0] != "https://sf9-sign.douyinstatic.com/a.mpeg" {
+		t.Fatalf("voice = %+v, text=%q", m.Voice, m.Text)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)
