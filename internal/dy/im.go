@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -789,6 +790,9 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			}
 		}
 	case body.Text != "":
+		if kind != 7 && kind != 1 {
+			logUnknownIM(m.ServerID, kind, body.AweType, content)
+		}
 		m.Text = body.Text
 	case body.ItemID != "":
 		m.Share = Share{ID: body.ItemID, Album: kind == 77, Title: strings.TrimSpace(body.Title), Cover: body.Cover.first(),
@@ -802,11 +806,7 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
 		}
 	default:
-		raw := string(content)
-		if len(raw) > 1024 {
-			raw = raw[:1024] + "..."
-		}
-		log.Printf("dy: im unknown message kind=%d aweType=%d content=%s", kind, body.AweType, raw)
+		logUnknownIM(m.ServerID, kind, body.AweType, content)
 		m.Text = "[分享或卡片，请在抖音里查看]"
 	}
 	if m.Text == "" {
@@ -817,6 +817,21 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		m.Sender.ID = sender
 	}
 	return m, true, nil
+}
+
+var seenUnknownIM sync.Map
+
+func logUnknownIM(serverID, kind uint64, aweType int, content []byte) {
+	if serverID != 0 {
+		if _, loaded := seenUnknownIM.LoadOrStore(serverID, struct{}{}); loaded {
+			return
+		}
+	}
+	raw := string(content)
+	if len(raw) > 1024 {
+		raw = raw[:1024] + "..."
+	}
+	log.Printf("dy: im unknown message kind=%d aweType=%d content=%s", kind, aweType, raw)
 }
 
 // names fills in the names and pictures of the chats' peers and of who sent

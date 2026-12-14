@@ -6161,13 +6161,14 @@ func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 		if !st.inited {
 			st.inited = true
 			st.scroll.Y = math.MaxFloat32
-		}
-		if st.keepAnchor && st.scroll.MaxY > st.prevMaxY {
-			st.scroll.Y += st.scroll.MaxY - st.prevMaxY
-			st.keepAnchor = false
-		}
-		if st.scroll.MaxY > 0 && st.scroll.Y <= 40 && !st.loading && !st.done && st.err == "" {
-			a.loadOlderDMs(d, *ch)
+		} else {
+			if st.keepAnchor && st.scroll.MaxY > st.prevMaxY {
+				st.scroll.Y += st.scroll.MaxY - st.prevMaxY
+				st.keepAnchor = false
+			}
+			if (st.scroll.MaxY == 0 || st.scroll.Y <= 40) && !st.loading && !st.done && st.err == "" {
+				a.loadOlderDMs(d, *ch)
+			}
 		}
 		sc.TrackScroll(&st.scroll)
 	}

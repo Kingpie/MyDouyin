@@ -369,7 +369,6 @@ func TestDMHistoryLoadOlder(t *testing.T) {
 
 	tt := newTester(a)
 	tt.Frame()
-	click(t, tt, "加载更早消息")
 	drain(t, a, func() bool { return !a.dmHistoryState(a.dms, chat.ID).loading })
 	if got := a.dms.chats[0].Msgs; len(got) != 2 || got[0].Text != "oldest" || got[1].Text != "latest" {
 		t.Fatalf("merged history = %+v", got)
