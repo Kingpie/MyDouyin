@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"douyin/internal/dy"
+	"douyin/internal/media"
 	"github.com/egoist/mygo/audio"
 	_ "github.com/egoist/mygo/audio/mp3"
 )
@@ -23,6 +24,8 @@ type dmVoicePlayer struct {
 	err     string
 	cancel  context.CancelFunc
 	player  *audio.Player
+	file    *media.File
+	tmpPath string
 }
 
 func dmVoiceKey(m dy.Message) string {
@@ -43,6 +46,12 @@ func (a *app) stopDMVoice() {
 	}
 	if v.player != nil {
 		v.player.Close()
+	}
+	if v.file != nil {
+		v.file.Close()
+	}
+	if v.tmpPath != "" {
+		_ = os.Remove(v.tmpPath)
 	}
 }
 
@@ -80,7 +89,7 @@ func (a *app) toggleDMVoice(m dy.Message) {
 			})
 			return
 		}
-		p, err := audio.OpenStream(bytes.NewReader(data))
+		p, mf, tmpPath, err := openDMVoicePlayer(data)
 		if err != nil {
 			a.post(func() {
 				if a.dmVoice == v {
@@ -100,14 +109,65 @@ func (a *app) toggleDMVoice(m dy.Message) {
 		a.post(func() {
 			if a.dmVoice != v || a.quitting {
 				p.Close()
+				if mf != nil {
+					mf.Close()
+				}
+				if tmpPath != "" {
+					_ = os.Remove(tmpPath)
+				}
 				return
 			}
 			v.loading = false
 			v.playing = true
 			v.player = p
+			v.file = mf
+			v.tmpPath = tmpPath
 			p.Play()
 		})
 	}()
+}
+
+func openDMVoicePlayer(data []byte) (*audio.Player, *media.File, string, error) {
+	if p, err := audio.OpenStream(bytes.NewReader(data)); err == nil {
+		return p, nil, "", nil
+	}
+	ext := dmVoiceExt(data)
+	f, err := os.CreateTemp("", "dy-voice-*"+ext)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	tmpPath := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = os.Remove(tmpPath)
+		return nil, nil, "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, nil, "", err
+	}
+	mf, err := media.Open(tmpPath)
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, nil, "", err
+	}
+	ad, err := mf.Audio()
+	if err != nil {
+		mf.Close()
+		_ = os.Remove(tmpPath)
+		return nil, nil, "", err
+	}
+	return audio.NewPlayer(ad), mf, tmpPath, nil
+}
+
+func dmVoiceExt(data []byte) string {
+	if len(data) >= 8 && string(data[4:8]) == "ftyp" {
+		return ".m4a"
+	}
+	if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE" {
+		return ".wav"
+	}
+	return ".mp3"
 }
 
 func fetchDMVoiceBytes(ctx context.Context, urls []string) ([]byte, error) {
@@ -155,9 +215,9 @@ func (a *app) downloadDMVoice(m dy.Message) {
 	if ts.IsZero() {
 		ts = a.clockNow()
 	}
-	name := fmt.Sprintf("douyin-voice-%s.mp3", ts.Format("20060102-150405"))
+	namePrefix := fmt.Sprintf("douyin-voice-%s", ts.Format("20060102-150405"))
 	if m.ServerID != 0 {
-		name = fmt.Sprintf("douyin-voice-%s-%d.mp3", ts.Format("20060102-150405"), m.ServerID)
+		namePrefix = fmt.Sprintf("douyin-voice-%s-%d", ts.Format("20060102-150405"), m.ServerID)
 	}
 	go func() {
 		dir, err := downloadsDir()
@@ -172,6 +232,7 @@ func (a *app) downloadDMVoice(m dy.Message) {
 			a.post(func() { a.toast = "语音下载失败：" + err.Error() })
 			return
 		}
+		name := namePrefix + dmVoiceExt(data)
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, data, 0o644); err != nil {
 			a.post(func() { a.toast = "语音保存失败：" + err.Error() })
