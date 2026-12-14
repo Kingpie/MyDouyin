@@ -239,6 +239,9 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 		body:    preview,
 		expires: a.clockNow().Add(8 * time.Second),
 	}
+	if avatar != "" && a.img != nil {
+		a.img.getSized(avatar, avatarEdge)
+	}
 	opts := mygo.NotificationOptions{ID: dmNoticePrefix + w.account + ":" + target, Title: rawStr(title), Body: rawStr(preview)}
 	if a.dmNotify != nil {
 		a.dmNotify(opts)

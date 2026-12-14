@@ -943,6 +943,9 @@ func (a *app) view(c *ui.Context) {
 	if a.splitWin != nil {
 		a.splitWin.Invalidate()
 	}
+	if a.dmTipWin != nil {
+		a.dmTipWin.Invalidate()
+	}
 	a.biliInvalidateWindows()
 	a.liveInvalidateWindows()
 }
@@ -3415,6 +3418,9 @@ func (a *app) redraw() {
 	}
 	if a.splitWin != nil {
 		a.splitWin.Invalidate()
+	}
+	if a.dmTipWin != nil {
+		a.dmTipWin.Invalidate()
 	}
 	a.biliInvalidateWindows()
 	a.liveInvalidateWindows()
