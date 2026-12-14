@@ -432,6 +432,7 @@ type app struct {
 	dms             *dms   // the direct messages open beside the page, or nil
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
+	fetchDMHistory  func(dy.Chat, uint64) ([]dy.Message, uint64, bool, error)
 	dmFetching      bool
 	dmPrefs         dmNotificationSettings
 	dmWatch         *dmWatch
@@ -875,6 +876,14 @@ type dms struct {
 	sending   bool
 	sendChat  string
 	sendError string
+	history   map[string]*dmHistoryState
+}
+
+type dmHistoryState struct {
+	anchor  uint64
+	loading bool
+	done    bool
+	err     string
 }
 
 func (a *app) saveDMDraft(d *dms) {

@@ -6156,6 +6156,32 @@ func (a *app) dmReplyInput(c *ui.Context, d *dms, open *dy.Chat) {
 // web page shows them; one clicked plays.
 func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 	ui.Scroll(c.Key("chat:"+ch.ID)).Grow(1).Padding(8, 14, listFade, 14).Gap(10).Children(func() {
+		if ch.ID != "" {
+			st := d.history[ch.ID]
+			ui.Row(c.Key("dm-history-bar")).Justify(ui.Center).Padding(2, 0).Children(func() {
+				switch {
+				case st != nil && st.loading:
+					ui.Text(c, tl("正在加载更早消息…")).FontSize(11.5).TextColor(pal.faint)
+				case st != nil && st.done:
+					ui.Text(c, tl("没有更早的消息了")).FontSize(11.5).TextColor(pal.faint)
+				default:
+					label := "加载更早消息"
+					if st != nil && st.err != "" {
+						label = "加载失败，点击重试"
+					}
+					btn := ui.ButtonBase(c.Key("load-older-dms")).Padding(4, 10).Radius(8).FocusRing(false).Label(tl(label))
+					if btn.Hovered() {
+						btn.Background(pal.hover)
+					}
+					btn.Children(func() {
+						ui.Text(c, tl(label)).FontSize(11.5).TextColor(onOff(btn.Hovered(), pal.accent, pal.muted))
+					})
+					if btn.Clicked() {
+						a.loadOlderDMs(d, *ch)
+					}
+				}
+			})
+		}
 		for i, m := range ch.Msgs {
 			if m.Tip {
 				ui.Text(c.Key(fmt.Sprint(i)), tl(m.Text)).FontSize(11).TextColor(pal.faint).TextAlign(ui.Center).Margin(4, 16)

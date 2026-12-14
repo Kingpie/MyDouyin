@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-windows-${{ github.ref }}
@@ -25,7 +25,23 @@ jobs:
       - name: Build Windows binary
         run: go tool mygo build -platform windows/amd64 -skip-installer -o dist
 
+      - name: Package Windows zip
+        run: Compress-Archive -Path dist/windows-amd64/* -DestinationPath mydouyin-windows-amd64.zip -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: mydouyin-windows-amd64
           path: dist/
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          gh release view latest | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest mydouyin-windows-amd64.zip --clobber
+          } else {
+            gh release create latest mydouyin-windows-amd64.zip --title "Latest Windows Build" --notes "Automated Windows build from ${{ github.sha }}" --prerelease
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

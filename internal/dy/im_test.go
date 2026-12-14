@@ -419,6 +419,55 @@ func TestChatDecodeMetadata(t *testing.T) {
 	}
 }
 
+func TestChatHistory(t *testing.T) {
+	var seenAnchor uint64
+	var seenConv string
+	c := &Client{signer: sign.New(ua), http: &http.Client{Transport: funcRT(func(r *http.Request) (*http.Response, error) {
+		var body []byte
+		switch r.URL.Path {
+		case "/aweme/v1/web/user/profile/self/":
+			body = []byte(`{"status_code":0,"user":{"sec_uid":"me","uid":"10"}}`)
+		case "/v1/message/get_by_conversation":
+			raw, _ := io.ReadAll(r.Body)
+			fs, _ := fields(raw)
+			for _, f := range fs {
+				if f.n == 8 {
+					inner, _ := fields(f.raw)
+					for _, g := range inner {
+						if g.n == 301 {
+							q, _ := fields(g.raw)
+							for _, x := range q {
+								switch x.n {
+								case 1:
+									seenConv = string(x.raw)
+								case 5:
+									seenAnchor = x.v
+								}
+							}
+						}
+					}
+				}
+			}
+			msg1 := pb(nil).uint(3, 1001).uint(4, 1700000000000000).uint(6, 7).uint(7, 20).str(8, `{"text":"older"}`).str(14, "peer")
+			msg2 := pb(nil).uint(3, 1002).uint(4, 1700000005000000).uint(6, 7).uint(7, 10).str(8, `{"text":"mine"}`).str(14, "me")
+			resp := pb(nil).bytes(1, msg2).bytes(1, msg1).uint(2, 999).uint(3, 1)
+			body = pb(nil).bytes(6, pb(nil).bytes(301, resp))
+		default:
+			t.Fatalf("unexpected request: %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})}}
+	c.login.Store(&login{cookie: "sessionid=s"})
+	msgs, next, more, err := c.ChatHistory(Chat{ID: "0:1:2", InboxType: 1}, 555)
+	if err != nil || seenConv != "0:1:2" || seenAnchor != 555 || next != 999 || !more {
+		t.Fatalf("ChatHistory = %v, conv=%q anchor=%d next=%d more=%v", err, seenConv, seenAnchor, next, more)
+	}
+	if len(msgs) != 2 || msgs[0].Text != "older" || msgs[0].Mine || msgs[0].ServerID != 1001 ||
+		msgs[1].Text != "mine" || !msgs[1].Mine || msgs[1].ServerID != 1002 {
+		t.Fatalf("msgs = %+v", msgs)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)

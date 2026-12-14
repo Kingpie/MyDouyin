@@ -146,8 +146,8 @@ func (a *app) refreshDMs(d *dms) {
 				if d.open < 0 {
 					d.open = len(chats)
 					chats = append(chats, current)
-				} else if lastDMTime(current) > lastDMTime(chats[d.open]) {
-					chats[d.open] = current
+				} else {
+					chats[d.open].Msgs = mergeDMMessages(current.Msgs, chats[d.open].Msgs)
 				}
 			}
 			d.chats = chats

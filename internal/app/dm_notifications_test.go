@@ -343,3 +343,44 @@ func TestDMTipPopup(t *testing.T) {
 		t.Fatalf("clicking tip did not open chat: tip=%+v dms=%+v", a.dmTip, a.dms)
 	}
 }
+
+func TestDMHistoryLoadOlder(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	chat := dy.Chat{ID: "chat:hist", Peer: dy.User{Name: "Bob"}, Msgs: []dy.Message{
+		{ServerID: 2, Text: "latest", Time: now},
+	}}
+	pollTestDMs(t, a, chat)
+	a.openDMTarget(chat.ID)
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	a.fetchDMHistory = func(_ dy.Chat, anchor uint64) ([]dy.Message, uint64, bool, error) {
+		switch anchor {
+		case 0:
+			// Overlaps with latest; should auto-advance to 100.
+			return []dy.Message{{ServerID: 2, Text: "latest", Time: now}}, 100, true, nil
+		case 100:
+			return []dy.Message{{ServerID: 1, Text: "oldest", Time: now.Add(-time.Hour)}}, 0, false, nil
+		default:
+			t.Fatalf("unexpected anchor %d", anchor)
+			return nil, 0, false, nil
+		}
+	}
+
+	tt := newTester(a)
+	tt.Frame()
+	click(t, tt, "加载更早消息")
+	drain(t, a, func() bool { return !a.dmHistoryState(a.dms, chat.ID).loading })
+	if got := a.dms.chats[0].Msgs; len(got) != 2 || got[0].Text != "oldest" || got[1].Text != "latest" {
+		t.Fatalf("merged history = %+v", got)
+	}
+	// Background poll must preserve the loaded older messages.
+	pollTestDMs(t, a, chat)
+	if got := a.dms.chats[0].Msgs; len(got) != 2 || got[0].Text != "oldest" {
+		t.Fatalf("poll lost loaded history: %+v", got)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("没有更早的消息了"); !ok {
+		t.Fatalf("missing done indicator: %q", tt.Texts())
+	}
+}

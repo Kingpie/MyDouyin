@@ -196,6 +196,7 @@ type Chat struct {
 // "对方回复或关注你之前，只能发送一条文字消息". Text is what the inbox's list
 // shows of it, a share's too.
 type Message struct {
+	ServerID  uint64
 	Mine, Tip bool
 	Sender    User // in a group chat, who sent one not the user's
 	Text      string
@@ -282,6 +283,56 @@ func (c *Client) Chats() ([]Chat, error) {
 	}
 	sort.SliceStable(chats, func(a, b int) bool { return last(chats[a]).After(last(chats[b])) })
 	return chats, c.names(chats)
+}
+
+// ChatHistory fetches one older page of messages for ch via get_by_conversation
+// (cmd 301), starting from anchor (0 for the latest page).
+func (c *Client) ChatHistory(ch Chat, anchor uint64) ([]Message, uint64, bool, error) {
+	if ch.ID == "" {
+		return nil, 0, false, errors.New("当前会话不支持拉取历史消息")
+	}
+	me, err := c.Self()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	myUID, _ := strconv.ParseUint(me.UID, 10, 64)
+	body := pb(nil).str(1, ch.ID).uint(2, cmp.Or(ch.InboxType, 1)).uint(3, 0).uint(4, 1).uint(5, anchor).uint(6, 50)
+	b, err := c.imCall("/v1/message/get_by_conversation", 301, body)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	fs, err := fields(b)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	var msgs []Message
+	var nextAnchor uint64
+	var hasMore bool
+	for _, f := range fs {
+		switch f.n {
+		case 1:
+			m, ok, err := parseIMMessage(f.raw, myUID, me.ID, ch.Group)
+			if err != nil {
+				return nil, 0, false, err
+			}
+			if ok {
+				msgs = append(msgs, m)
+			}
+		case 2:
+			nextAnchor = f.v
+		case 3:
+			hasMore = f.v != 0
+		}
+	}
+	sort.SliceStable(msgs, func(a, b int) bool { return msgs[a].Time.Before(msgs[b].Time) })
+	if ch.Group && len(msgs) > 0 {
+		holder := []Chat{{Group: true, Msgs: msgs}}
+		if err := c.names(holder); err != nil {
+			return msgs, nextAnchor, hasMore, err
+		}
+		msgs = holder[0].Msgs
+	}
+	return msgs, nextAnchor, hasMore, nil
 }
 
 // SendDirectMessage sends one plain-text message using the conversation’s login.
@@ -636,104 +687,120 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		if p.n != 2 {
 			continue
 		}
-		ms, err := fields(p.raw)
+		m, ok, err := parseIMMessage(p.raw, myUID, mySecUID, ch.Group)
 		if err != nil {
 			return ch, err
 		}
-		var m Message
-		var kind, from uint64
-		var content []byte
-		var sender string
-		for _, x := range ms {
-			switch x.n {
-			case 6:
-				kind = x.v
-			case 7:
-				from = x.v
-			case 8:
-				content = x.raw
-			case 10:
-				m.Time = time.UnixMilli(int64(x.v))
-			case 14:
-				sender = string(x.raw)
-			}
+		if ok {
+			ch.Msgs = append(ch.Msgs, m)
 		}
-		var body struct {
-			imTip
-			Text      string
-			ItemID    string `json:"itemId"` // a shared work's
-			Title     string `json:"content_title"`
-			Cover     addr   `json:"cover_url"`
-			Comment   string // a shared comment's, on the work
-			Commenter string `json:"comment_user_name"`
-			FileName  string `json:"name"`
-			AweType   int    `json:"aweType"`
-			Name      string `json:"display_name"`
-			Width     int    `json:"width"`
-			Height    int    `json:"height"`
-			URL       struct {
-				addr
-				URI string `json:"uri"`
-			} `json:"url"`
-			Animate struct {
-				Static addr `json:"static_url"`
-			} `json:"animate_url"`
-		}
-		json.Unmarshal(content, &body)
-		body.Tips = body.imTip.text()
-		switch {
-		case kind == 1 || body.Tips != "":
-			m.Tip, m.Text = true, body.Tips
-		case kind == 27:
-			m.Text = "[图片]"
-		case kind == 30:
-			m.Text = "[视频]"
-		case kind == 150:
-			m.Text = strings.TrimSpace("[文件] " + body.FileName)
-		case kind == 5 || kind == 51 || body.AweType >= 500 && body.AweType <= 508 || body.AweType == 510:
-			m.Text = strings.TrimSpace("[表情] " + body.Name)
-			var urls []string
-			if body.AweType == 507 {
-				urls = append(urls, body.URL.URI) // the interactive emoji's still image
-			}
-			urls = append(urls, body.URL.URLs...)
-			urls = append(urls, body.Animate.Static.URLs...)
-			if body.AweType != 507 {
-				urls = append(urls, body.URL.URI)
-			}
-			m.Sticker = &Sticker{Width: max(body.Width, body.URL.W), Height: max(body.Height, body.URL.H)}
-			for _, raw := range urls {
-				u, err := url.Parse(raw)
-				if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
-					m.Sticker.URLs = append(m.Sticker.URLs, raw)
-				}
-			}
-		case body.Text != "":
-			m.Text = body.Text
-		case body.ItemID != "":
-			m.Share = Share{ID: body.ItemID, Album: kind == 77, Title: strings.TrimSpace(body.Title), Cover: body.Cover.first(),
-				Comment: body.Comment, Commenter: body.Commenter}
-			switch {
-			case body.Comment != "":
-				m.Text = "[评论] " + body.Comment
-			case m.Share.Album:
-				m.Text = strings.TrimSpace("[图文] " + m.Share.Title)
-			default:
-				m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
-			}
-		default:
-			m.Text = "[分享或卡片，请在抖音里查看]"
-		}
-		if m.Text == "" {
-			continue
-		}
-		m.Mine = sender != "" && sender == mySecUID || myUID != 0 && from == myUID
-		if ch.Group && !m.Mine && !m.Tip {
-			m.Sender.ID = sender
-		}
-		ch.Msgs = append(ch.Msgs, m)
 	}
 	return ch, nil
+}
+
+func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Message, bool, error) {
+	ms, err := fields(raw)
+	if err != nil {
+		return Message{}, false, err
+	}
+	var m Message
+	var kind, from uint64
+	var content []byte
+	var sender string
+	for _, x := range ms {
+		switch x.n {
+		case 3:
+			m.ServerID = x.v
+		case 4:
+			if m.Time.IsZero() {
+				m.Time = time.UnixMicro(int64(x.v))
+			}
+		case 6:
+			kind = x.v
+		case 7:
+			from = x.v
+		case 8:
+			content = x.raw
+		case 10:
+			m.Time = time.UnixMilli(int64(x.v))
+		case 14:
+			sender = string(x.raw)
+		}
+	}
+	var body struct {
+		imTip
+		Text      string
+		ItemID    string `json:"itemId"` // a shared work's
+		Title     string `json:"content_title"`
+		Cover     addr   `json:"cover_url"`
+		Comment   string // a shared comment's, on the work
+		Commenter string `json:"comment_user_name"`
+		FileName  string `json:"name"`
+		AweType   int    `json:"aweType"`
+		Name      string `json:"display_name"`
+		Width     int    `json:"width"`
+		Height    int    `json:"height"`
+		URL       struct {
+			addr
+			URI string `json:"uri"`
+		} `json:"url"`
+		Animate struct {
+			Static addr `json:"static_url"`
+		} `json:"animate_url"`
+	}
+	json.Unmarshal(content, &body)
+	body.Tips = body.imTip.text()
+	switch {
+	case kind == 1 || body.Tips != "":
+		m.Tip, m.Text = true, body.Tips
+	case kind == 27:
+		m.Text = "[图片]"
+	case kind == 30:
+		m.Text = "[视频]"
+	case kind == 150:
+		m.Text = strings.TrimSpace("[文件] " + body.FileName)
+	case kind == 5 || kind == 51 || body.AweType >= 500 && body.AweType <= 508 || body.AweType == 510:
+		m.Text = strings.TrimSpace("[表情] " + body.Name)
+		var urls []string
+		if body.AweType == 507 {
+			urls = append(urls, body.URL.URI) // the interactive emoji's still image
+		}
+		urls = append(urls, body.URL.URLs...)
+		urls = append(urls, body.Animate.Static.URLs...)
+		if body.AweType != 507 {
+			urls = append(urls, body.URL.URI)
+		}
+		m.Sticker = &Sticker{Width: max(body.Width, body.URL.W), Height: max(body.Height, body.URL.H)}
+		for _, raw := range urls {
+			u, err := url.Parse(raw)
+			if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
+				m.Sticker.URLs = append(m.Sticker.URLs, raw)
+			}
+		}
+	case body.Text != "":
+		m.Text = body.Text
+	case body.ItemID != "":
+		m.Share = Share{ID: body.ItemID, Album: kind == 77, Title: strings.TrimSpace(body.Title), Cover: body.Cover.first(),
+			Comment: body.Comment, Commenter: body.Commenter}
+		switch {
+		case body.Comment != "":
+			m.Text = "[评论] " + body.Comment
+		case m.Share.Album:
+			m.Text = strings.TrimSpace("[图文] " + m.Share.Title)
+		default:
+			m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
+		}
+	default:
+		m.Text = "[分享或卡片，请在抖音里查看]"
+	}
+	if m.Text == "" {
+		return Message{}, false, nil
+	}
+	m.Mine = sender != "" && sender == mySecUID || myUID != 0 && from == myUID
+	if group && !m.Mine && !m.Tip {
+		m.Sender.ID = sender
+	}
+	return m, true, nil
 }
 
 // names fills in the names and pictures of the chats' peers and of who sent
