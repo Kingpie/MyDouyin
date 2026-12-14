@@ -95,6 +95,13 @@ func (a *app) loadOlderDMs(d *dms, ch dy.Chat) {
 	st.loading = true
 	st.err = ""
 	anchor := st.anchor
+	if anchor == 0 {
+		for _, m := range ch.Msgs {
+			if m.Order != 0 && (anchor == 0 || m.Order < anchor) {
+				anchor = m.Order
+			}
+		}
+	}
 	existing := slices.Clone(ch.Msgs)
 	gen := a.acctGen
 	go func() {

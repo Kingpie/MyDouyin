@@ -197,6 +197,7 @@ type Chat struct {
 // shows of it, a share's too.
 type Message struct {
 	ServerID  uint64
+	Order     uint64
 	Mine, Tip bool
 	Sender    User // in a group chat, who sent one not the user's
 	Text      string
@@ -288,7 +289,7 @@ func (c *Client) Chats() ([]Chat, error) {
 // ChatHistory fetches one older page of messages for ch via get_by_conversation
 // (cmd 301), starting from anchor (0 for the latest page).
 func (c *Client) ChatHistory(ch Chat, anchor uint64) ([]Message, uint64, bool, error) {
-	if ch.ID == "" {
+	if ch.ID == "" || ch.ShortID == 0 {
 		return nil, 0, false, errors.New("当前会话不支持拉取历史消息")
 	}
 	me, err := c.Self()
@@ -296,7 +297,14 @@ func (c *Client) ChatHistory(ch Chat, anchor uint64) ([]Message, uint64, bool, e
 		return nil, 0, false, err
 	}
 	myUID, _ := strconv.ParseUint(me.UID, 10, 64)
-	body := pb(nil).str(1, ch.ID).uint(2, cmp.Or(ch.InboxType, 1)).uint(3, 0).uint(4, 1).uint(5, anchor).uint(6, 50)
+	convType := uint64(1)
+	if ch.Group {
+		convType = 2
+	}
+	if anchor == 0 {
+		anchor = 9999999999999999
+	}
+	body := pb(nil).str(1, ch.ID).uint(2, convType).uint(3, ch.ShortID).uint(4, 1).uint(5, anchor).uint(6, 50)
 	b, err := c.imCall("/v1/message/get_by_conversation", 301, body)
 	if err != nil {
 		return nil, 0, false, err
@@ -715,6 +723,8 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			if m.Time.IsZero() {
 				m.Time = time.UnixMicro(int64(x.v))
 			}
+		case 5:
+			m.Order = x.v
 		case 6:
 			kind = x.v
 		case 7:

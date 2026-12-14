@@ -420,7 +420,7 @@ func TestChatDecodeMetadata(t *testing.T) {
 }
 
 func TestChatHistory(t *testing.T) {
-	var seenAnchor uint64
+	var seenAnchor, seenShortID, seenConvType uint64
 	var seenConv string
 	c := &Client{signer: sign.New(ua), http: &http.Client{Transport: funcRT(func(r *http.Request) (*http.Response, error) {
 		var body []byte
@@ -440,6 +440,10 @@ func TestChatHistory(t *testing.T) {
 								switch x.n {
 								case 1:
 									seenConv = string(x.raw)
+								case 2:
+									seenConvType = x.v
+								case 3:
+									seenShortID = x.v
 								case 5:
 									seenAnchor = x.v
 								}
@@ -448,8 +452,8 @@ func TestChatHistory(t *testing.T) {
 					}
 				}
 			}
-			msg1 := pb(nil).uint(3, 1001).uint(4, 1700000000000000).uint(6, 7).uint(7, 20).str(8, `{"text":"older"}`).str(14, "peer")
-			msg2 := pb(nil).uint(3, 1002).uint(4, 1700000005000000).uint(6, 7).uint(7, 10).str(8, `{"text":"mine"}`).str(14, "me")
+			msg1 := pb(nil).uint(3, 1001).uint(4, 1700000000000000).uint(5, 8001).uint(6, 7).uint(7, 20).str(8, `{"text":"older"}`).str(14, "peer")
+			msg2 := pb(nil).uint(3, 1002).uint(4, 1700000005000000).uint(5, 8002).uint(6, 7).uint(7, 10).str(8, `{"text":"mine"}`).str(14, "me")
 			resp := pb(nil).bytes(1, msg2).bytes(1, msg1).uint(2, 999).uint(3, 1)
 			body = pb(nil).bytes(6, pb(nil).bytes(301, resp))
 		default:
@@ -458,12 +462,12 @@ func TestChatHistory(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})}}
 	c.login.Store(&login{cookie: "sessionid=s"})
-	msgs, next, more, err := c.ChatHistory(Chat{ID: "0:1:2", InboxType: 1}, 555)
-	if err != nil || seenConv != "0:1:2" || seenAnchor != 555 || next != 999 || !more {
-		t.Fatalf("ChatHistory = %v, conv=%q anchor=%d next=%d more=%v", err, seenConv, seenAnchor, next, more)
+	msgs, next, more, err := c.ChatHistory(Chat{ID: "0:1:2", ShortID: 987654, InboxType: 1}, 555)
+	if err != nil || seenConv != "0:1:2" || seenConvType != 1 || seenShortID != 987654 || seenAnchor != 555 || next != 999 || !more {
+		t.Fatalf("ChatHistory = %v, conv=%q type=%d short=%d anchor=%d next=%d more=%v", err, seenConv, seenConvType, seenShortID, seenAnchor, next, more)
 	}
-	if len(msgs) != 2 || msgs[0].Text != "older" || msgs[0].Mine || msgs[0].ServerID != 1001 ||
-		msgs[1].Text != "mine" || !msgs[1].Mine || msgs[1].ServerID != 1002 {
+	if len(msgs) != 2 || msgs[0].Text != "older" || msgs[0].Mine || msgs[0].ServerID != 1001 || msgs[0].Order != 8001 ||
+		msgs[1].Text != "mine" || !msgs[1].Mine || msgs[1].ServerID != 1002 || msgs[1].Order != 8002 {
 		t.Fatalf("msgs = %+v", msgs)
 	}
 }

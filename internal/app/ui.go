@@ -6167,7 +6167,7 @@ func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 				default:
 					label := "加载更早消息"
 					if st != nil && st.err != "" {
-						label = "加载失败，点击重试"
+						label = "加载失败（" + st.err + "），点击重试"
 					}
 					btn := ui.ButtonBase(c.Key("load-older-dms")).Padding(4, 10).Radius(8).FocusRing(false).Label(tl(label))
 					if btn.Hovered() {
