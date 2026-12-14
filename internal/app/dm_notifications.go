@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (a *app) dmSignedIn() bool {
 
 func (a *app) stopDMWatch() {
 	a.dmLaunch = ""
-	a.dmTip = nil
+	a.closeDMTip()
 	if w := a.dmWatch; w != nil {
 		a.dmWatch = nil
 		if w.timer != nil {
@@ -246,7 +247,9 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 			opts.Silent = true
 			playDMNotifySound()
 		}
-		if a.win != nil && mygo.NotificationsSupported() {
+		if runtime.GOOS == "windows" && a.win != nil {
+			a.showDMTipWindow()
+		} else if a.win != nil && mygo.NotificationsSupported() {
 			go func() {
 				if err := mygo.NewNotification(opts).ShowContext(w.ctx); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) && !errors.Is(err, context.Canceled) {
 					log.Printf("douyin: DM notification: %v", err)
@@ -264,10 +267,10 @@ func (a *app) readDMs(id string) {
 	if id == "" {
 		clear(w.unread)
 		w.total = 0
-		a.dmTip = nil
+		a.closeDMTip()
 	} else {
 		if a.dmTip != nil && a.dmTip.target == id {
-			a.dmTip = nil
+			a.closeDMTip()
 		}
 		if w.unread[id] == 0 {
 			return
@@ -313,7 +316,8 @@ func (a *app) openDMNotice(id string) bool {
 }
 
 func (a *app) openDMTarget(target string) {
-	a.sheet, a.notes, a.dmTip = nil, nil, nil
+	a.sheet, a.notes = nil, nil
+	a.closeDMTip()
 	d := a.dms
 	if d == nil || d.account != a.me.ID && a.me.ID != "" {
 		d = &dms{open: -1, loading: true, account: a.me.ID}

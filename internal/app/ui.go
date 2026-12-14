@@ -6471,25 +6471,104 @@ var (
 	iconExternalWindow = strokeIcon(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
 )
 
-func (a *app) dmTipOverlay(c *ui.Context) {
+const (
+	dmTipWinW = 320
+	dmTipWinH = 74
+)
+
+func (a *app) closeDMTip() {
+	a.dmTip = nil
+	if w := a.dmTipWin; w != nil {
+		a.dmTipWin = nil
+		w.Close()
+	}
+}
+
+func (a *app) showDMTipWindow() {
+	if a.win == nil || a.quitting || a.dmTip == nil {
+		return
+	}
+	if w := a.dmTipWin; w != nil {
+		w.Invalidate()
+		return
+	}
+	wa := mygo.Screen.PrimaryDisplay().WorkArea
+	pos := &mygo.Point{
+		X: wa.X + wa.Width - dmTipWinW - 16,
+		Y: wa.Y + wa.Height - dmTipWinH - 16,
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:             tl("抖音私信"),
+		Width:             dmTipWinW,
+		Height:            dmTipWinH,
+		Position:          pos,
+		Panel:             true,
+		Frameless:         true,
+		Transparent:       true,
+		AlwaysOnTop:       true,
+		DisableResize:     true,
+		DisableMove:       true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		CornerRadius:      12,
+		Content:           ui.View(a.dmTipWindowView),
+	})
+	a.dmTipWin = w
+	w.OnClosed(func() {
+		if a.dmTipWin == w {
+			a.dmTipWin = nil
+		}
+	})
+}
+
+func (a *app) dmTipWindowView(c *ui.Context) {
 	tip := a.dmTip
-	if tip == nil || a.quitting || a.dmPrefs.Disabled || a.loginOpen || a.settingsOpen {
+	if tip == nil || a.quitting || a.dmPrefs.Disabled {
+		a.closeDMTip()
 		return
 	}
 	if acc := a.dmAccount(); acc != "" && tip.account != "" && acc != tip.account {
-		a.dmTip = nil
+		a.closeDMTip()
 		return
 	}
 	rem := tip.expires.Sub(a.clockNow())
 	if rem <= 0 {
-		a.dmTip = nil
+		a.closeDMTip()
 		return
 	}
 	c.After(rem)
-	card := ui.ButtonBase(c.Key("dm-tip")).Absolute().Top(56).Right(16).Width(316).
+	a.dmTipCard(c, tip, true)
+}
+
+func (a *app) dmTipOverlay(c *ui.Context) {
+	tip := a.dmTip
+	if tip == nil || a.dmTipWin != nil || a.quitting || a.dmPrefs.Disabled || a.loginOpen || a.settingsOpen {
+		return
+	}
+	if acc := a.dmAccount(); acc != "" && tip.account != "" && acc != tip.account {
+		a.closeDMTip()
+		return
+	}
+	rem := tip.expires.Sub(a.clockNow())
+	if rem <= 0 {
+		a.closeDMTip()
+		return
+	}
+	c.After(rem)
+	a.dmTipCard(c, tip, false)
+}
+
+func (a *app) dmTipCard(c *ui.Context, tip *dmTip, window bool) {
+	card := ui.ButtonBase(c.Key("dm-tip")).
 		Row().Padding(12, 14).Gap(10).AlignItems(ui.Center).Radius(12).
-		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).
+		Background(pal.popover).Border(1, pal.popoverBd).
 		Cursor(ui.CursorPointer).FocusRing(false).Label(rawStr(tip.title))
+	if window {
+		card.FillWidth().FillHeight()
+	} else {
+		card.Absolute().Top(56).Right(16).Width(316).Shadow(0, 10, 30, -6, pal.cardShadow)
+	}
 	if card.Hovered() {
 		card.Background(pal.raised)
 	}
@@ -6506,11 +6585,13 @@ func (a *app) dmTipOverlay(c *ui.Context) {
 		closed = iconButton(c.Key("dm-tip-close"), iconClose, 14, pal.muted, "关闭提示").Clicked()
 	})
 	if closed {
-		a.dmTip = nil
+		a.closeDMTip()
 	} else if card.Clicked() {
 		target := tip.target
-		a.dmTip = nil
+		a.closeDMTip()
+		a.showFromTray()
 		a.switchMode(modeDouyin)
 		a.openDMTarget(target)
+		a.redraw()
 	}
 }
