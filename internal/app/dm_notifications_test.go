@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image/png"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,10 @@ import (
 
 func dmTestApp(t *testing.T) (*app, *[]mygo.NotificationOptions) {
 	t.Helper()
+	cfg := t.TempDir()
+	t.Setenv("APPDATA", cfg)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", cfg)
 	var notices []mygo.NotificationOptions
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, signedIn: true, me: dy.User{ID: "A"}, posted: make(chan func(), 16), paused: true})
 	a.dmPrefs = dmNotificationSettings{}
@@ -252,7 +257,7 @@ func TestDMNotificationTray(t *testing.T) {
 			items[0].Click(nil, nil)
 			drain(t, a, func() bool { return !a.dmFetching })
 			if a.inTray || a.dms == nil || !bytes.Equal(tr.icon, trayPNG) || tr.tip != "MyDouyin" || linux && tr.menu.Items()[0].Label == items[0].Label {
-				t.Fatal("menu click failed to restore empty tray state")
+				t.Fatalf("menu click failed to restore empty tray state: inTray=%v dms=%v tip=%q", a.inTray, a.dms != nil, tr.tip)
 			}
 			a.dms = nil
 			chat.Msgs = append(chat.Msgs, dy.Message{Time: a.clockNow().Add(time.Minute), Text: "new"})
@@ -447,5 +452,37 @@ func TestDMVoiceBubble(t *testing.T) {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("missing %q in voice bubble: %q", want, tt.Texts())
 		}
+	}
+}
+
+func TestDMAntiRecallAndPersistence(t *testing.T) {
+	a, _ := dmTestApp(t)
+	cfg := os.Getenv("APPDATA")
+	now := a.clockNow()
+	msg1 := dy.Message{ServerID: 501, Text: "秘密消息", Time: now.Add(-10 * time.Second)}
+	msg2 := dy.Message{ServerID: 502, Text: "下一条", Time: now}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:recall", Peer: dy.User{Name: "Carol"}, Msgs: []dy.Message{msg1, msg2}})
+
+	// Server replaces 501 with a recall tip on the next poll.
+	recallTip := dy.Message{ServerID: 501, Tip: true, Text: "对方撤回了一条消息", Time: now.Add(-10 * time.Second)}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:recall", Peer: dy.User{Name: "Carol"}, Msgs: []dy.Message{recallTip, msg2}})
+
+	// Restart into a new app instance sharing the same config dir.
+	b, _ := dmTestApp(t)
+	t.Setenv("APPDATA", cfg)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", cfg)
+	pollTestDMs(t, b, dy.Chat{ID: "chat:recall", Peer: dy.User{Name: "Carol"}, Msgs: []dy.Message{msg2}})
+	b.openDMTarget("chat:recall")
+	drain(t, b, func() bool { return !b.dmFetching })
+
+	got := b.dms.chats[0].Msgs
+	if len(got) != 2 || got[0].Text != "秘密消息" || !got[0].Recalled {
+		t.Fatalf("anti-recall failed: %+v", got)
+	}
+	tt := newTester(b)
+	tt.Frame()
+	if _, ok := tt.Find("8月5日 · 已撤回"); !ok {
+		t.Fatalf("missing recalled badge in UI: %q", tt.Texts())
 	}
 }

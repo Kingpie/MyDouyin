@@ -1293,6 +1293,16 @@ type File struct {
 }
 
 func Open(path string) (*File, error) {
+	return openFile(path, true)
+}
+
+// OpenAudioFile opens a local audio-only or video+audio file without requiring a
+// video track.
+func OpenAudioFile(path string) (*File, error) {
+	return openFile(path, false)
+}
+
+func openFile(path string, requireVideo bool) (*File, error) {
 	norm, _, err := normalizeLocalSource(path)
 	if err != nil {
 		return nil, err
@@ -1310,30 +1320,35 @@ func Open(path string) (*File, error) {
 
 	f := &File{source: norm, fps: 30}
 
-	var vmt uintptr
-	if hr := mfCall(reader, vtSRGetNativeMediaType, mfFirstVideoStream, 0, uintptr(unsafe.Pointer(&vmt))); !mfFailed(hr) && vmt != 0 {
-		var sz uint64
-		if !mfFailed(mfCall(vmt, vtAttrGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameSize)), uintptr(unsafe.Pointer(&sz)))) {
-			f.W = int(sz >> 32)
-			f.H = int(uint32(sz))
-		}
-		var rate uint64
-		if !mfFailed(mfCall(vmt, vtAttrGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(unsafe.Pointer(&rate)))) {
-			num, den := float64(rate>>32), float64(uint32(rate))
-			if den > 0 && num/den >= 1 {
-				f.fps = min(num/den, 60)
+	if requireVideo {
+		var vmt uintptr
+		if hr := mfCall(reader, vtSRGetNativeMediaType, mfFirstVideoStream, 0, uintptr(unsafe.Pointer(&vmt))); !mfFailed(hr) && vmt != 0 {
+			var sz uint64
+			if !mfFailed(mfCall(vmt, vtAttrGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameSize)), uintptr(unsafe.Pointer(&sz)))) {
+				f.W = int(sz >> 32)
+				f.H = int(uint32(sz))
 			}
+			var rate uint64
+			if !mfFailed(mfCall(vmt, vtAttrGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(unsafe.Pointer(&rate)))) {
+				num, den := float64(rate>>32), float64(uint32(rate))
+				if den > 0 && num/den >= 1 {
+					f.fps = min(num/den, 60)
+				}
+			}
+			mfRelease(&vmt)
 		}
-		mfRelease(&vmt)
-	}
-	if f.W <= 0 || f.H <= 0 || f.W > 8192 || f.H > 8192 || int64(f.W)*int64(f.H) > 33554432 {
-		return nil, errors.New("media: missing or oversized video track")
+		if f.W <= 0 || f.H <= 0 || f.W > 8192 || f.H > 8192 || int64(f.W)*int64(f.H) > 33554432 {
+			return nil, errors.New("media: missing or oversized video track")
+		}
 	}
 
 	var amt uintptr
 	if hr := mfCall(reader, vtSRGetNativeMediaType, mfFirstAudioStream, 0, uintptr(unsafe.Pointer(&amt))); !mfFailed(hr) && amt != 0 {
 		f.hasAudio = true
 		mfRelease(&amt)
+	}
+	if !requireVideo && !f.hasAudio {
+		return nil, errors.New("media: no audio track")
 	}
 
 	f.Duration = presentationDuration(reader)

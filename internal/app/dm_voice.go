@@ -146,7 +146,7 @@ func openDMVoicePlayer(data []byte) (*audio.Player, *media.File, string, error) 
 		_ = os.Remove(tmpPath)
 		return nil, nil, "", err
 	}
-	mf, err := media.Open(tmpPath)
+	mf, err := media.OpenAudioFile(tmpPath)
 	if err != nil {
 		_ = os.Remove(tmpPath)
 		return nil, nil, "", err

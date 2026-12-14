@@ -123,6 +123,14 @@ func autorelease() func() {
 }
 
 func Open(path string) (*File, error) {
+	return openFile(path, true)
+}
+
+func OpenAudioFile(path string) (*File, error) {
+	return openFile(path, false)
+}
+
+func openFile(path string, requireVideo bool) (*File, error) {
 	defer autorelease()()
 	url := objc.ID(clsURL).Send(sel("fileURLWithPath:"), nsString(path))
 	asset := objc.ID(clsAsset).Send(sel("URLAssetWithURL:options:"), url, objc.ID(0))
@@ -139,18 +147,24 @@ func Open(path string) (*File, error) {
 		return a.Send(sel("objectAtIndex:"), 0)
 	}
 	f.vtrack, f.atrack = track("vide"), track("soun")
-	if f.vtrack == 0 {
+	if requireVideo && f.vtrack == 0 {
 		f.Close()
 		return nil, errors.New("media: no video track")
 	}
+	if !requireVideo && f.atrack == 0 {
+		f.Close()
+		return nil, errors.New("media: no audio track")
+	}
 	f.Duration = objc.Send[cmTime](asset, sel("duration")).dur()
-	sz := objc.Send[struct {
-		_    structs.HostLayout
-		W, H float64
-	}](f.vtrack, sel("naturalSize"))
-	f.W, f.H = int(sz.W), int(sz.H)
-	if fps := objc.Send[float32](f.vtrack, sel("nominalFrameRate")); fps > 1 {
-		f.frameDur = time.Duration(float64(time.Second) / float64(fps))
+	if f.vtrack != 0 {
+		sz := objc.Send[struct {
+			_    structs.HostLayout
+			W, H float64
+		}](f.vtrack, sel("naturalSize"))
+		f.W, f.H = int(sz.W), int(sz.H)
+		if fps := objc.Send[float32](f.vtrack, sel("nominalFrameRate")); fps > 1 {
+			f.frameDur = time.Duration(float64(time.Second) / float64(fps))
+		}
 	}
 	return f, nil
 }

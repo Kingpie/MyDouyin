@@ -1,0 +1,147 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"douyin/internal/dy"
+)
+
+const dmCacheMaxPerChat = 200
+
+func dmCachePath(account string) string {
+	sf := settingsFile()
+	if sf == "" || account == "" {
+		return ""
+	}
+	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(account)
+	return filepath.Join(filepath.Dir(sf), "dm-cache-"+safe+".json")
+}
+
+func (a *app) ensureDMCache(account string) map[string][]dy.Message {
+	if account == "" {
+		return nil
+	}
+	if a.dmCache != nil && a.dmCacheAccount == account {
+		return a.dmCache
+	}
+	a.dmCacheAccount = account
+	a.dmCache = map[string][]dy.Message{}
+	if p := dmCachePath(account); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			var loaded map[string][]dy.Message
+			if json.Unmarshal(b, &loaded) == nil && loaded != nil {
+				a.dmCache = loaded
+			}
+		}
+	}
+	return a.dmCache
+}
+
+func (a *app) saveDMCache(account string) {
+	if account == "" || a.dmCacheAccount != account || a.dmCache == nil {
+		return
+	}
+	p := dmCachePath(account)
+	if p == "" {
+		return
+	}
+	if b, err := json.Marshal(a.dmCache); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		_ = os.WriteFile(p, b, 0o600)
+	}
+}
+
+// preserveRecalledMessages merges cached messages with a fresh server batch:
+// if a previously cached non-tip message is replaced by a recall tip (same
+// ServerID) or disappears from the server's time window, the original message
+// is kept and marked Recalled=true.
+func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
+	if len(cached) == 0 {
+		return incoming
+	}
+	if len(incoming) == 0 {
+		return cached
+	}
+	inBySID := make(map[uint64]dy.Message, len(incoming))
+	var minT, maxT time.Time
+	for _, m := range incoming {
+		if m.ServerID != 0 {
+			inBySID[m.ServerID] = m
+		}
+		if !m.Time.IsZero() {
+			if minT.IsZero() || m.Time.Before(minT) {
+				minT = m.Time
+			}
+			if maxT.IsZero() || m.Time.After(maxT) {
+				maxT = m.Time
+			}
+		}
+	}
+
+	seen := make(map[dmMsgKey]bool, len(cached)+len(incoming))
+	out := make([]dy.Message, 0, len(cached)+len(incoming))
+	for _, m := range cached {
+		if m.ServerID != 0 && !m.Tip {
+			if cur, ok := inBySID[m.ServerID]; ok {
+				if cur.Tip && strings.Contains(cur.Text, "撤回") {
+					m.Recalled = true
+				}
+			} else if !minT.IsZero() && !m.Time.IsZero() && !m.Time.Before(minT) && !m.Time.After(maxT) {
+				m.Recalled = true
+			}
+		}
+		k := msgIdentity(m)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, m)
+		}
+	}
+	for _, m := range incoming {
+		k := msgIdentity(m)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, m)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Time.Before(out[j].Time)
+	})
+	return out
+}
+
+func (a *app) syncDMCache(account string, chats []dy.Chat) []dy.Chat {
+	cache := a.ensureDMCache(account)
+	if cache == nil {
+		return chats
+	}
+	changed := false
+	for i := range chats {
+		id := chats[i].ID
+		if id == "" {
+			continue
+		}
+		merged := preserveRecalledMessages(cache[id], chats[i].Msgs)
+		chats[i].Msgs = merged
+		trimmed := merged
+		if len(trimmed) > dmCacheMaxPerChat {
+			trimmed = slices.Clone(trimmed[len(trimmed)-dmCacheMaxPerChat:])
+		}
+		if !slices.EqualFunc(cache[id], trimmed, func(x, y dy.Message) bool {
+			return x.ServerID == y.ServerID && x.Recalled == y.Recalled && x.Text == y.Text && x.Time.Equal(y.Time)
+		}) {
+			cache[id] = trimmed
+			changed = true
+		}
+	}
+	if changed {
+		a.saveDMCache(account)
+	}
+	return chats
+}

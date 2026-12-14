@@ -439,6 +439,8 @@ type app struct {
 	dmTip           *dmTip
 	dmTipWin        *mygo.Window
 	dmVoice         *dmVoicePlayer
+	dmCacheAccount  string
+	dmCache         map[string][]dy.Message
 	dmLaunch        string
 	dmNotify        func(mygo.NotificationOptions)
 	trayDMCount     int

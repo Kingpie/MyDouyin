@@ -645,6 +645,10 @@ func Open(path string) (*File, error) {
 	return nil, errors.New("media: offline file decoding is not yet implemented on Linux")
 }
 
+func OpenAudioFile(path string) (*File, error) {
+	return Open(path)
+}
+
 func (f *File) Close() {}
 
 type VideoDecoder struct{}
