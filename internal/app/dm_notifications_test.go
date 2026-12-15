@@ -486,3 +486,31 @@ func TestDMAntiRecallAndPersistence(t *testing.T) {
 		t.Fatalf("missing recalled badge in UI: %q", tt.Texts())
 	}
 }
+
+func TestDMImageBubbleAndCacheUpgrade(t *testing.T) {
+	a, _ := dmTestApp(t)
+	a.img = newImages(nil, a.post)
+	webpBytes, err := os.ReadFile("../../testdata/comment-anim.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := a.clockNow()
+	// Old cache entry without Image
+	oldMsg := dy.Message{ServerID: 701, Text: "[图片]", Time: now}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:img", Peer: dy.User{Name: "ImgPeer"}, Msgs: []dy.Message{oldMsg}})
+
+	// Upgraded poll with Image populated
+	newMsg := dy.Message{ServerID: 701, Text: "[图片]", Time: now, Image: &dy.IMImage{Data: webpBytes, Width: 100, Height: 100}}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:img", Peer: dy.User{Name: "ImgPeer"}, Msgs: []dy.Message{newMsg}})
+	a.openDMTarget("chat:img")
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	if got := a.dms.chats[0].Msgs; len(got) != 1 || got[0].Image == nil {
+		t.Fatalf("cache did not upgrade old message with Image: %+v", got)
+	}
+	tt := newTester(a)
+	tt.Frame()
+	if _, ok := tt.Find("[图片]"); ok {
+		t.Fatalf("expected rendered image instead of [图片] fallback: %q", tt.Texts())
+	}
+}

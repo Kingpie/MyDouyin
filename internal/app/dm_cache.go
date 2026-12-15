@@ -121,6 +121,10 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 			if cur, ok := inBySID[m.ServerID]; ok {
 				if cur.Tip && strings.Contains(cur.Text, "撤回") {
 					m.Recalled = true
+				} else if !cur.Tip {
+					recalled := m.Recalled
+					m = cur
+					m.Recalled = recalled
 				}
 			} else if (!minT.IsZero() && !m.Time.IsZero() && !m.Time.Before(minT) && !m.Time.After(maxT)) ||
 				(!maxRecallT.IsZero() && !m.Time.IsZero() && !m.Time.After(maxRecallT) && maxRecallT.Sub(m.Time) <= 3*time.Minute) {
@@ -165,7 +169,8 @@ func (a *app) syncDMCache(account string, chats []dy.Chat) []dy.Chat {
 			trimmed = slices.Clone(trimmed[len(trimmed)-dmCacheMaxPerChat:])
 		}
 		if !slices.EqualFunc(cache[id], trimmed, func(x, y dy.Message) bool {
-			return x.ServerID == y.ServerID && x.Recalled == y.Recalled && x.Text == y.Text && x.Time.Equal(y.Time)
+			return x.ServerID == y.ServerID && x.Recalled == y.Recalled && x.Text == y.Text &&
+				x.Time.Equal(y.Time) && (x.Image == nil) == (y.Image == nil) && (x.Voice == nil) == (y.Voice == nil)
 		}) {
 			cache[id] = trimmed
 			changed = true
