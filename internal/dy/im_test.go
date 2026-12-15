@@ -541,6 +541,18 @@ func TestChatCardDescriptionAndLocaleTip(t *testing.T) {
 	}
 }
 
+func TestChatImageInlinePic(t *testing.T) {
+	// "RIFF....WEBP" in base64 with CRLF line breaks
+	raw := pb(nil).uint(6, 27).str(8, `{"aweType":2702,"cover_width":1320,"cover_height":2868,"inline_pic":"UklGRgAA\r\nAABXRUJQ"}`).uint(10, 1700000000000)
+	m, ok, err := parseIMMessage(raw, 10, "me", false)
+	if err != nil || !ok || m.Image == nil {
+		t.Fatalf("parseIMMessage = %+v, ok=%v, err=%v", m, ok, err)
+	}
+	if m.Text != "[图片]" || m.Image.Width != 1320 || m.Image.Height != 2868 || len(m.Image.Data) == 0 {
+		t.Fatalf("image = %+v, text=%q", m.Image, m.Text)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)

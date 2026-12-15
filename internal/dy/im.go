@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,7 +208,14 @@ type Message struct {
 	Share     Share // what it shares, its ID "" for none
 	Sticker   *Sticker
 	Voice     *Voice
+	Image     *IMImage
 	Time      time.Time
+}
+
+// IMImage is a direct-message image preview embedded in kind 27 messages.
+type IMImage struct {
+	Data          []byte
+	Width, Height int
 }
 
 // Voice is a direct-message audio clip (kind 17).
@@ -787,6 +795,9 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		DurationMS  int64  `json:"duration"`
 		AIAudioText string `json:"ai_audio_text"`
 		Description string `json:"description"`
+		InlinePic   string `json:"inline_pic"`
+		CoverWidth  int    `json:"cover_width"`
+		CoverHeight int    `json:"cover_height"`
 	}
 	json.Unmarshal(content, &body)
 	body.Tips = body.imTip.text()
@@ -794,8 +805,12 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 	case kind == 1 || body.Tips != "":
 		m.Tip, m.Text = true, body.Tips
 	case kind == 27:
-		logUnknownIM(m.ServerID, kind, body.AweType, content)
 		m.Text = "[图片]"
+		if body.InlinePic != "" {
+			if raw, err := base64.StdEncoding.DecodeString(body.InlinePic); err == nil && len(raw) > 0 {
+				m.Image = &IMImage{Data: raw, Width: body.CoverWidth, Height: body.CoverHeight}
+			}
+		}
 	case kind == 30:
 		m.Text = "[视频]"
 	case kind == 150:

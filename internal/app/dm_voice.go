@@ -241,3 +241,30 @@ func (a *app) downloadDMVoice(m dy.Message) {
 		a.post(func() { a.toast = "已保存语音：" + name })
 	}()
 }
+
+func (a *app) saveDMImage(m dy.Message) {
+	if m.Image == nil || len(m.Image.Data) == 0 {
+		return
+	}
+	data := append([]byte(nil), m.Image.Data...)
+	ts := m.Time
+	if ts.IsZero() {
+		ts = a.clockNow()
+	}
+	name := fmt.Sprintf("douyin-image-%s.webp", ts.Format("20060102-150405"))
+	if m.ServerID != 0 {
+		name = fmt.Sprintf("douyin-image-%s-%d.webp", ts.Format("20060102-150405"), m.ServerID)
+	}
+	go func() {
+		dir, err := downloadsDir()
+		if err != nil {
+			a.post(func() { a.toast = "找不到下载目录：" + err.Error() })
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			a.post(func() { a.toast = "图片保存失败：" + err.Error() })
+			return
+		}
+		a.post(func() { a.toast = "已保存图片：" + name })
+	}()
+}

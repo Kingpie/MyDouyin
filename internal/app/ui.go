@@ -6233,6 +6233,8 @@ func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.
 	switch {
 	case m.Sticker != nil:
 		a.chatSticker(c, m.Sticker, m.Text, pal.muted)
+	case m.Image != nil && len(m.Image.Data) > 0:
+		a.chatImage(c, m, bg, when)
 	case m.Voice != nil:
 		a.chatVoice(c, m, bg, ink, when)
 	case s.ID == "":
@@ -6650,6 +6652,46 @@ func (a *app) dmTipCard(c *ui.Context, tip *dmTip, window bool) {
 		a.openDMTarget(target)
 		a.redraw()
 	}
+}
+
+func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
+	key := "@im-img:" + dmVoiceKey(m)
+	bmp := a.img.getBytes(key, m.Image.Data, pictureEdge)
+	if bmp == nil {
+		ui.Column(c).MaxWidth(250).Padding(8, 12).Radius(12).Background(bg).Gap(3).Children(func() {
+			a.chatText(c, m.Text, 13.5, pal.text).Selectable()
+			timeLabel := ago(m.Time, time.Now())
+			if m.Recalled {
+				timeLabel += " · 已撤回"
+			}
+			ui.Text(c, tl(timeLabel)).FontSize(10).TextColor(when)
+		})
+		return
+	}
+	w, h := float32(180), float32(180)
+	if m.Image.Width > 0 && m.Image.Height > 0 {
+		ratio := float32(m.Image.Height) / float32(m.Image.Width)
+		w = 180
+		h = min(260, max(72, w*ratio))
+	}
+	ui.Column(c).Gap(3).Children(func() {
+		box := ui.Box(c.Key("img:" + key)).Size(w, h).Radius(12).Clip().Background(pal.press)
+		save := false
+		box.ContextMenu(func(menu *ui.Menu) {
+			save = menu.Item(tl("保存图片")).Chosen()
+		})
+		box.Children(func() {
+			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+		})
+		if save {
+			a.saveDMImage(m)
+		}
+		timeLabel := ago(m.Time, time.Now())
+		if m.Recalled {
+			timeLabel += " · 已撤回"
+		}
+		ui.Text(c, tl(timeLabel)).FontSize(10).TextColor(pal.faint).Margin(0, 4)
+	})
 }
 
 func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {

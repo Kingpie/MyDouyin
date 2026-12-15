@@ -92,6 +92,33 @@ func (im *images) getKeyed(key, url string, maxEdge int) *ui.Bitmap {
 	return nil
 }
 
+func (im *images) getBytes(key string, raw []byte, maxEdge int) *ui.Bitmap {
+	if im == nil || key == "" || len(raw) == 0 {
+		return nil
+	}
+	if maxEdge <= 0 {
+		maxEdge = pictureEdge
+	}
+	p := im.m[key]
+	if p == nil {
+		bmp, _, err := decodePictureEdgeBytes(raw, maxEdge)
+		if err != nil {
+			im.m[key] = &picture{failed: true, used: im.frame}
+			return nil
+		}
+		w, h := bmp.Size()
+		p = &picture{bmp: bmp, used: im.frame, bytes: w * h * 4, drawn: im.frame + 1}
+		im.m[key] = p
+		im.bytes += p.bytes
+		return bmp
+	}
+	p.used = im.frame
+	if p.bmp != nil && p.drawn == 0 {
+		p.drawn = im.frame + 1
+	}
+	return p.bmp
+}
+
 // getMotion is getKeyed for a picture that may move, a comment's GIF or
 // animated WebP (#230): with its still, the player of its frames, which
 // ui.Video plays while it shows; nil for a still one.
