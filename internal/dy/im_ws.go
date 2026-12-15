@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -16,6 +17,7 @@ import (
 const (
 	imWSBaseURL       = "wss://frontier-im.douyin.com/ws/v2"
 	imWSAccessKey     = "9f01759faef7536279ba97fb9ca6cde5"
+	imWSDeviceID      = "88214454208"
 	imWSHBInterval    = 10 * time.Second
 	imWSMaxPayloadLen = 4 << 20
 )
@@ -141,14 +143,13 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 		return err
 	}
 	myUID, _ := strconv.ParseUint(me.UID, 10, 64)
-	did := NewLiveUserUniqueID()
-	wsURL := imWSBaseURL + "?access_key=" + imWSAccessKey + "&fpid=9&aid=6383&device_id=" + did
+	wsURL := imWSBaseURL + "?access_key=" + imWSAccessKey + "&fpid=9&aid=6383&device_id=" + imWSDeviceID
 
 	hdr := http.Header{
 		"Origin":     {"https://www.douyin.com"},
 		"User-Agent": {ua},
 	}
-	if ck := c.requestCookies().cookie; ck != "" {
+	if ck := imSessionCookie(c.requestCookies()); ck != "" {
 		hdr.Set("Cookie", ck)
 	}
 
@@ -210,4 +211,14 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 			onEvent(ev)
 		}
 	}
+}
+
+func imSessionCookie(l login) string {
+	for _, part := range strings.Split(l.cookie, ";") {
+		p := strings.TrimSpace(part)
+		if strings.HasPrefix(p, "sessionid=") && len(p) > len("sessionid=") {
+			return p
+		}
+	}
+	return l.cookie
 }
