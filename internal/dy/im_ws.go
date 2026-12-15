@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -36,12 +38,14 @@ type IMPushEvent struct {
 func DecodeIMPushFrame(frame []byte, myUID uint64, mySecUID string) (IMPushEvent, bool, error) {
 	push, err := fields(frame)
 	if err != nil {
-		return IMPushEvent{}, false, err
+		return IMPushEvent{}, false, fmt.Errorf("frame(%d %s): %w", len(frame), hexPreview(frame, 32), err)
 	}
 	payload := protoField(push, 8).raw
 	if len(payload) == 0 {
 		return IMPushEvent{}, false, nil
 	}
+	enc := string(protoField(push, 6).raw)
+	ptype := string(protoField(push, 7).raw)
 	if bytes.HasPrefix(payload, []byte{0x1f, 0x8b}) {
 		r, err := gzip.NewReader(bytes.NewReader(payload))
 		if err != nil {
@@ -60,7 +64,7 @@ func DecodeIMPushFrame(frame []byte, myUID uint64, mySecUID string) (IMPushEvent
 
 	resp, err := fields(payload)
 	if err != nil {
-		return IMPushEvent{}, false, err
+		return IMPushEvent{}, false, fmt.Errorf("payload(type=%q enc=%q len=%d %s): %w", ptype, enc, len(payload), hexPreview(payload, 32), err)
 	}
 	bodyRaw := protoField(resp, 6).raw
 	if len(bodyRaw) == 0 {
@@ -211,6 +215,13 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 			onEvent(ev)
 		}
 	}
+}
+
+func hexPreview(b []byte, n int) string {
+	if len(b) > n {
+		b = b[:n]
+	}
+	return hex.EncodeToString(b)
 }
 
 func imSessionCookie(l login) string {
