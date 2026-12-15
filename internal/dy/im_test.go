@@ -543,12 +543,13 @@ func TestChatCardDescriptionAndLocaleTip(t *testing.T) {
 
 func TestChatImageInlinePic(t *testing.T) {
 	// "RIFF....WEBP" in base64 with CRLF line breaks
-	raw := pb(nil).uint(6, 27).str(8, `{"aweType":2702,"cover_width":1320,"cover_height":2868,"inline_pic":"UklGRgAA\r\nAABXRUJQ"}`).uint(10, 1700000000000)
+	raw := pb(nil).uint(6, 27).str(8, `{"aweType":2702,"cover_width":1320,"cover_height":2868,"inline_pic":"UklGRgAA\r\nAABXRUJQ","resource_url":{"url_list":["https://p3.douyinpic.com/img.webp"]}}`).uint(10, 1700000000000)
 	m, ok, err := parseIMMessage(raw, 10, "me", false)
 	if err != nil || !ok || m.Image == nil {
 		t.Fatalf("parseIMMessage = %+v, ok=%v, err=%v", m, ok, err)
 	}
-	if m.Text != "[图片]" || m.Image.Width != 1320 || m.Image.Height != 2868 || len(m.Image.Data) == 0 {
+	if m.Text != "[图片]" || m.Image.Width != 1320 || m.Image.Height != 2868 || len(m.Image.Data) == 0 ||
+		len(m.Image.URLs) != 1 || m.Image.URLs[0] != "https://p3.douyinpic.com/img.webp" {
 		t.Fatalf("image = %+v, text=%q", m.Image, m.Text)
 	}
 }

@@ -215,6 +215,7 @@ type Message struct {
 // IMImage is a direct-message image preview embedded in kind 27 messages.
 type IMImage struct {
 	Data          []byte
+	URLs          []string
 	Width, Height int
 }
 
@@ -806,9 +807,26 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		m.Tip, m.Text = true, body.Tips
 	case kind == 27:
 		m.Text = "[图片]"
+		var urls []string
+		for _, raw := range body.ResourceURL.URLs {
+			u, err := url.Parse(raw)
+			if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
+				urls = append(urls, raw)
+			}
+		}
+		var data []byte
 		if body.InlinePic != "" {
-			if raw, err := base64.StdEncoding.DecodeString(body.InlinePic); err == nil && len(raw) > 0 {
-				m.Image = &IMImage{Data: raw, Width: body.CoverWidth, Height: body.CoverHeight}
+			data, _ = base64.StdEncoding.DecodeString(body.InlinePic)
+		}
+		if len(data) > 0 || len(urls) > 0 {
+			m.Image = &IMImage{Data: data, URLs: urls, Width: body.CoverWidth, Height: body.CoverHeight}
+		}
+		if len(urls) == 0 {
+			var meta struct {
+				ResourceURL json.RawMessage `json:"resource_url"`
+			}
+			if json.Unmarshal(content, &meta) == nil && len(meta.ResourceURL) > 0 {
+				logUnknownIM(m.ServerID, kind, body.AweType, meta.ResourceURL)
 			}
 		}
 	case kind == 30:
