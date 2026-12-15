@@ -145,7 +145,6 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 	wsURL := imWSBaseURL + "?access_key=" + imWSAccessKey + "&fpid=9&aid=6383&device_id=" + did
 
 	hdr := http.Header{
-		"Host":       {"frontier-im.douyin.com"},
 		"Origin":     {"https://www.douyin.com"},
 		"User-Agent": {ua},
 	}
@@ -153,8 +152,15 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 		hdr.Set("Cookie", ck)
 	}
 
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
 	if err != nil {
+		if resp != nil && resp.Body != nil {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			if len(b) > 0 {
+				log.Printf("dy: im ws dial %d: %s", resp.StatusCode, string(b))
+			}
+		}
 		return err
 	}
 	defer conn.CloseNow()
