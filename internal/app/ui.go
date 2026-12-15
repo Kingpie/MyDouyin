@@ -6687,13 +6687,21 @@ func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
 		if save {
 			a.saveDMImage(m)
 		} else if box.Clicked() {
-			if len(m.Image.URLs) > 0 && a.img != nil {
-				a.openPicViewer(a.img, []dy.CommentPic{{Thumb: m.Image.URLs[0], Origin: m.Image.URLs[0]}}, 0)
-			} else {
-				im := newImages(func(string) ([]byte, error) { return m.Image.Data, nil }, a.post)
-				im.releasePixels = a.img != nil && a.img.releasePixels
-				a.openPicViewer(im, []dy.CommentPic{{Thumb: key, Origin: key}}, 0)
-			}
+			urls := slices.Clone(m.Image.URLs)
+			fallback := m.Image.Data
+			im := newImages(func(string) ([]byte, error) {
+				for _, u := range urls {
+					if b, err := a.fetchImage(u); err == nil && len(b) > 0 {
+						return b, nil
+					}
+				}
+				if len(fallback) > 0 {
+					return fallback, nil
+				}
+				return nil, errors.New("图片加载失败")
+			}, a.post)
+			im.releasePixels = a.img != nil && a.img.releasePixels
+			a.openPicViewer(im, []dy.CommentPic{{Thumb: key, Origin: key}}, 0)
 		}
 		timeLabel := ago(m.Time, time.Now())
 		if m.Recalled {

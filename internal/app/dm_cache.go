@@ -20,7 +20,7 @@ func dmCachePath(account string) string {
 		return ""
 	}
 	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(account)
-	return filepath.Join(filepath.Dir(sf), "dm-cache-"+safe+".json")
+	return filepath.Join(filepath.Dir(sf), "dm-cache-v2-"+safe+".json")
 }
 
 func (a *app) ensureDMCache(account string) map[string][]dy.Message {
