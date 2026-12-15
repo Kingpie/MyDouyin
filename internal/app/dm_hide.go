@@ -102,6 +102,11 @@ func (a *app) refreshDMs(d *dms) {
 		a.post(func() {
 			defer func() {
 				a.dmFetching = false
+				if a.dmWatch != nil && a.dmWatch.wsPending {
+					a.dmWatch.wsPending = false
+					a.refreshDMs(a.dms)
+					return
+				}
 				if a.dmWatch != nil && a.dmWatch.timer == nil {
 					a.syncDMWatch()
 				}

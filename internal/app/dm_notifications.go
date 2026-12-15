@@ -16,22 +16,26 @@ import (
 )
 
 const (
-	dmNoticePrefix = "dy-dm:"
-	dmPollInterval = 5 * time.Second
+	dmNoticePrefix   = "dy-dm:"
+	dmPollInterval   = 5 * time.Second
+	dmWSPollInterval = 60 * time.Second
 )
 
 // Only the UI thread touches a watch. Both a timer already posted to the
 // window and an in-flight fetch must still belong to this login on return.
 type dmWatch struct {
-	account  string
-	timer    *time.Timer
-	delay    time.Duration
-	ctx      context.Context
-	cancel   context.CancelFunc
-	baseline time.Time
-	seen     map[string]dmCursor
-	unread   map[string]int
-	total    int
+	account     string
+	timer       *time.Timer
+	delay       time.Duration
+	ctx         context.Context
+	cancel      context.CancelFunc
+	baseline    time.Time
+	seen        map[string]dmCursor
+	unread      map[string]int
+	total       int
+	wsStarted   bool
+	wsConnected bool
+	wsPending   bool
 }
 
 // Chats exposes millisecond timestamps but no message IDs. Keep identities
@@ -112,9 +116,34 @@ func (a *app) syncDMWatch() {
 		ctx, cancel := context.WithCancel(context.Background())
 		a.dmWatch = &dmWatch{account: owner, ctx: ctx, cancel: cancel, seen: make(map[string]dmCursor), unread: make(map[string]int)}
 	}
+	if !a.dmWatch.wsStarted && a.fetchDMs == nil && a.c != nil {
+		a.dmWatch.wsStarted = true
+		go a.runDMWebSocket(a.dmWatch)
+	}
 	if a.dmWatch.timer == nil && !a.dmFetching {
 		a.refreshDMs(nil)
 	}
+}
+
+func (a *app) runDMWebSocket(w *dmWatch) {
+	a.c.WatchIM(w.ctx, func(ev dy.IMPushEvent) {
+		a.post(func() {
+			if a.dmWatch != w || a.quitting || a.dmPrefs.Disabled || !a.dmSignedIn() {
+				return
+			}
+			if a.dmFetching {
+				w.wsPending = true
+				return
+			}
+			a.refreshDMs(a.dms)
+		})
+	}, func(connected bool) {
+		a.post(func() {
+			if a.dmWatch == w {
+				w.wsConnected = connected
+			}
+		})
+	})
 }
 
 func (a *app) finishDMPoll(w *dmWatch, account string, chats []dy.Chat, err error, started time.Time) {
@@ -125,10 +154,14 @@ func (a *app) finishDMPoll(w *dmWatch, account string, chats []dy.Chat, err erro
 	if w.timer != nil {
 		w.timer.Stop()
 	}
+	interval := dmPollInterval
+	if w.wsConnected {
+		interval = dmWSPollInterval
+	}
 	if err != nil || account == "" {
-		w.delay = min(5*time.Minute, 2*max(dmPollInterval, w.delay))
+		w.delay = min(5*time.Minute, 2*max(interval, w.delay))
 	} else {
-		w.delay = dmPollInterval
+		w.delay = interval
 		w.account = account
 		a.receiveDMs(w, chats, started)
 	}

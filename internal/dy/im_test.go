@@ -2,6 +2,7 @@ package dy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -487,6 +488,42 @@ func TestChatVoiceDecode(t *testing.T) {
 	if m.Text != `[语音 5"]` || m.Voice.Duration != 4803*time.Millisecond || m.Voice.Text != "测试语音" ||
 		len(m.Voice.URLs) != 1 || m.Voice.URLs[0] != "https://sf9-sign.douyinstatic.com/a.mpeg" {
 		t.Fatalf("voice = %+v, text=%q", m.Voice, m.Text)
+	}
+}
+
+func TestDecodeIMPushFrame(t *testing.T) {
+	msgBody := pb(nil).
+		str(1, "0:1:2").
+		uint(2, 1).
+		uint(3, 9001).
+		uint(5, 777).
+		uint(6, 7).
+		uint(7, 20).
+		str(8, `{"text":"实时消息"}`).
+		uint(10, 1700000000000).
+		str(14, "peer")
+	notify := pb(nil).str(2, "0:1:2").uint(3, 1).bytes(5, msgBody)
+	resp := pb(nil).bytes(6, pb(nil).bytes(500, notify))
+
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write(resp)
+	_ = zw.Close()
+
+	frame := pb(nil).uint(2, 123).str(7, "pb").bytes(8, gz.Bytes())
+	ev, ok, err := DecodeIMPushFrame(frame, 10, "me")
+	if err != nil || !ok {
+		t.Fatalf("DecodeIMPushFrame = %+v, ok=%v, err=%v", ev, ok, err)
+	}
+	if ev.ConvID != "0:1:2" || ev.ConvShortID != 777 || ev.Group ||
+		ev.Msg.ServerID != 9001 || ev.Msg.Text != "实时消息" || ev.Msg.Mine {
+		t.Fatalf("unexpected push event: %+v", ev)
+	}
+
+	hbMsg := pb(nil).uint(6, 50001).str(8, `{}`)
+	hbFrame := pb(nil).bytes(8, pb(nil).bytes(6, pb(nil).bytes(500, pb(nil).bytes(5, hbMsg))))
+	if _, ok, err := DecodeIMPushFrame(hbFrame, 10, "me"); err != nil || ok {
+		t.Fatalf("expected 50001 control frame ignored, got ok=%v err=%v", ok, err)
 	}
 }
 

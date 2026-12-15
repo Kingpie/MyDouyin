@@ -2,7 +2,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'feat/**']
   workflow_dispatch:
 
 permissions:
@@ -36,12 +36,15 @@ jobs:
       - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Continue'
-          gh release view latest | Out-Null
+          $tag = if ($env:REF_NAME -in @('main', 'master')) { 'latest' } else { 'im-ws-preview' }
+          $title = if ($tag -eq 'latest') { 'Latest Windows Build' } else { 'IM WebSocket Preview (' + $env:REF_NAME + ')' }
+          gh release view $tag | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload latest mydouyin-windows-amd64.zip --clobber
+            gh release upload $tag mydouyin-windows-amd64.zip --clobber
           } else {
-            gh release create latest mydouyin-windows-amd64.zip --title "Latest Windows Build" --notes "Automated Windows build from ${{ github.sha }}" --prerelease
+            gh release create $tag mydouyin-windows-amd64.zip --title $title --notes "Automated Windows build from ${{ github.sha }}" --prerelease
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
