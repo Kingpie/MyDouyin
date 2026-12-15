@@ -513,4 +513,9 @@ func TestDMImageBubbleAndCacheUpgrade(t *testing.T) {
 	if _, ok := tt.Find("[图片]"); ok {
 		t.Fatalf("expected rendered image instead of [图片] fallback: %q", tt.Texts())
 	}
+	click(t, tt, "查看大图")
+	tt.Frame()
+	if !a.picViewer.open {
+		t.Fatal("clicking DM image did not open picViewer")
+	}
 }

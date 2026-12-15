@@ -6675,7 +6675,8 @@ func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
 		h = min(260, max(72, w*ratio))
 	}
 	ui.Column(c).Gap(3).Children(func() {
-		box := ui.Box(c.Key("img:" + key)).Size(w, h).Radius(12).Clip().Background(pal.press)
+		box := ui.ButtonBase(c.Key("img:" + key)).Size(w, h).Radius(12).Clip().Background(pal.press).
+			Cursor(ui.CursorPointer).FocusRing(false).Label(tl("查看大图"))
 		save := false
 		box.ContextMenu(func(menu *ui.Menu) {
 			save = menu.Item(tl("保存图片")).Chosen()
@@ -6685,6 +6686,10 @@ func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
 		})
 		if save {
 			a.saveDMImage(m)
+		} else if box.Clicked() {
+			im := newImages(func(string) ([]byte, error) { return m.Image.Data, nil }, a.post)
+			im.releasePixels = a.img != nil && a.img.releasePixels
+			a.openPicViewer(im, []dy.CommentPic{{Thumb: key, Origin: key}}, 0)
 		}
 		timeLabel := ago(m.Time, time.Now())
 		if m.Recalled {
