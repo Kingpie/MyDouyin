@@ -46,6 +46,9 @@ func DecodeIMPushFrame(frame []byte, myUID uint64, mySecUID string) (IMPushEvent
 	}
 	enc := string(protoField(push, 6).raw)
 	ptype := string(protoField(push, 7).raw)
+	if ptype == "text/json" || bytes.HasPrefix(bytes.TrimSpace(payload), []byte("{")) {
+		return IMPushEvent{}, false, nil
+	}
 	if bytes.HasPrefix(payload, []byte{0x1f, 0x8b}) {
 		r, err := gzip.NewReader(bytes.NewReader(payload))
 		if err != nil {
@@ -212,6 +215,7 @@ func (c *Client) dialAndReadIM(ctx context.Context, onEvent func(IMPushEvent), o
 			continue
 		}
 		if ok && onEvent != nil {
+			log.Printf("dy: im ws push conv=%s sid=%d", ev.ConvID, ev.Msg.ServerID)
 			onEvent(ev)
 		}
 	}
