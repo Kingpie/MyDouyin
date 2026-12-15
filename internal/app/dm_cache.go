@@ -170,7 +170,9 @@ func (a *app) syncDMCache(account string, chats []dy.Chat) []dy.Chat {
 		}
 		if !slices.EqualFunc(cache[id], trimmed, func(x, y dy.Message) bool {
 			return x.ServerID == y.ServerID && x.Recalled == y.Recalled && x.Text == y.Text &&
-				x.Time.Equal(y.Time) && (x.Image == nil) == (y.Image == nil) && (x.Voice == nil) == (y.Voice == nil)
+				x.Time.Equal(y.Time) && (x.Image == nil) == (y.Image == nil) &&
+				(x.Image == nil || len(x.Image.URLs) == len(y.Image.URLs)) &&
+				(x.Voice == nil) == (y.Voice == nil)
 		}) {
 			cache[id] = trimmed
 			changed = true

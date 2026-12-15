@@ -792,7 +792,12 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		Animate struct {
 			Static addr `json:"static_url"`
 		} `json:"animate_url"`
-		ResourceURL addr   `json:"resource_url"`
+		ResourceURL struct {
+			addr
+			OriginURLs []string `json:"origin_url_list"`
+			LargeURLs  []string `json:"large_url_list"`
+			MediumURLs []string `json:"medium_url_list"`
+		} `json:"resource_url"`
 		DurationMS  int64  `json:"duration"`
 		AIAudioText string `json:"ai_audio_text"`
 		Description string `json:"description"`
@@ -808,10 +813,17 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 	case kind == 27:
 		m.Text = "[图片]"
 		var urls []string
-		for _, raw := range body.ResourceURL.URLs {
-			u, err := url.Parse(raw)
-			if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
-				urls = append(urls, raw)
+		for _, list := range [][]string{
+			body.ResourceURL.OriginURLs,
+			body.ResourceURL.LargeURLs,
+			body.ResourceURL.MediumURLs,
+			body.ResourceURL.URLs,
+		} {
+			for _, raw := range list {
+				u, err := url.Parse(raw)
+				if err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
+					urls = append(urls, raw)
+				}
 			}
 		}
 		var data []byte
@@ -820,14 +832,6 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		}
 		if len(data) > 0 || len(urls) > 0 {
 			m.Image = &IMImage{Data: data, URLs: urls, Width: body.CoverWidth, Height: body.CoverHeight}
-		}
-		if len(urls) == 0 {
-			var meta struct {
-				ResourceURL json.RawMessage `json:"resource_url"`
-			}
-			if json.Unmarshal(content, &meta) == nil && len(meta.ResourceURL) > 0 {
-				logUnknownIM(m.ServerID, kind, body.AweType, meta.ResourceURL)
-			}
 		}
 	case kind == 30:
 		m.Text = "[视频]"
