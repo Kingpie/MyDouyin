@@ -201,7 +201,6 @@ type Message struct {
 	ServerID  uint64
 	Order     uint64
 	Mine, Tip bool
-	Recalled  bool
 	Sender    User // in a group chat, who sent one not the user's
 	Text      string
 	Share     Share // what it shares, its ID "" for none

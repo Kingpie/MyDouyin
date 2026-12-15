@@ -122,9 +122,6 @@ func (a *app) refreshDMs(d *dms) {
 			if watch != nil && watch == a.dmWatch {
 				a.finishDMPoll(watch, account, chats, err, started)
 			}
-			if err == nil && account != "" {
-				chats = a.syncDMCache(account, chats)
-			}
 			d := a.dms
 			if d == nil || d.account != "" && account != "" && d.account != account {
 				return
@@ -150,7 +147,7 @@ func (a *app) refreshDMs(d *dms) {
 					d.open = len(chats)
 					chats = append(chats, current)
 				} else {
-					chats[d.open].Msgs = preserveRecalledMessages(current.Msgs, chats[d.open].Msgs)
+					chats[d.open].Msgs = mergeDMMessages(current.Msgs, chats[d.open].Msgs)
 				}
 			}
 			d.chats = chats

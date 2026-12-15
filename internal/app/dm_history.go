@@ -152,18 +152,10 @@ func (a *app) loadOlderDMs(d *dms, ch dy.Chat) {
 			st.done = !more || len(collected) == 0
 			if idx := slices.IndexFunc(d.chats, func(c dy.Chat) bool { return c.ID == ch.ID }); idx >= 0 {
 				before := len(d.chats[idx].Msgs)
-				d.chats[idx].Msgs = preserveRecalledMessages(d.chats[idx].Msgs, collected)
+				d.chats[idx].Msgs = mergeDMMessages(d.chats[idx].Msgs, collected)
 				if len(d.chats[idx].Msgs) > before {
 					st.prevMaxY = st.scroll.MaxY
 					st.keepAnchor = true
-				}
-				if cache := a.ensureDMCache(d.account); cache != nil {
-					trimmed := d.chats[idx].Msgs
-					if len(trimmed) > dmCacheMaxPerChat {
-						trimmed = slices.Clone(trimmed[len(trimmed)-dmCacheMaxPerChat:])
-					}
-					cache[ch.ID] = trimmed
-					a.saveDMCache(d.account)
 				}
 			}
 		})

@@ -6238,11 +6238,7 @@ func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.
 	case s.ID == "":
 		ui.Column(c).MaxWidth(250).Padding(8, 12).Radius(12).Background(bg).Gap(3).Children(func() {
 			a.chatText(c, m.Text, 13.5, ink).Selectable()
-			timeLabel := ago(m.Time, time.Now())
-			if m.Recalled {
-				timeLabel += " · 已撤回"
-			}
-			ui.Text(c, tl(timeLabel)).FontSize(10).TextColor(when)
+			ui.Text(c, tl(ago(m.Time, time.Now()))).FontSize(10).TextColor(when)
 		})
 	case s.Comment != "":
 		w := d.works[s.ID]
@@ -6728,10 +6724,6 @@ func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {
 		if active && v.err != "" {
 			ui.Text(c, rawStr(v.err)).FontSize(11).TextColor(pal.accent).MaxWidth(240)
 		}
-		timeLabel := ago(m.Time, time.Now())
-		if m.Recalled {
-			timeLabel += " · 已撤回"
-		}
-		ui.Text(c, tl(timeLabel)).FontSize(10).TextColor(pal.faint).Margin(0, 4)
+		ui.Text(c, tl(ago(m.Time, time.Now()))).FontSize(10).TextColor(pal.faint).Margin(0, 4)
 	})
 }
