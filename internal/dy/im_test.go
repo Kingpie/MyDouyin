@@ -527,6 +527,20 @@ func TestDecodeIMPushFrame(t *testing.T) {
 	}
 }
 
+func TestChatCardDescriptionAndLocaleTip(t *testing.T) {
+	cardRaw := pb(nil).uint(6, 110).str(8, `{"description":"[分享视频]#魔指幻境"}`).uint(10, 1700000000000)
+	card, ok, err := parseIMMessage(cardRaw, 10, "me", false)
+	if err != nil || !ok || card.Tip || card.Text != "[分享视频]#魔指幻境" {
+		t.Fatalf("card = %+v, ok=%v, err=%v", card, ok, err)
+	}
+
+	tipRaw := pb(nil).uint(6, 1001).str(8, `{"tips":"","locale_resources":[{"lang":"zh-Hans","text":"AI 回复不保证真实准确"}]}`).uint(10, 1700000000000)
+	tip, ok, err := parseIMMessage(tipRaw, 10, "me", false)
+	if err != nil || !ok || !tip.Tip || tip.Text != "AI 回复不保证真实准确" {
+		t.Fatalf("tip = %+v, ok=%v, err=%v", tip, ok, err)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)

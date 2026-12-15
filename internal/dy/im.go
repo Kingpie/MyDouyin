@@ -482,12 +482,27 @@ type imTip struct {
 		Key  any
 		Name string
 	}
+	LocaleResources []struct {
+		Lang string `json:"lang"`
+		Text string `json:"text"`
+	} `json:"locale_resources"`
 }
 
 func (t imTip) text() string {
 	msg := t.Tips
 	for _, entry := range t.Template {
 		msg = strings.ReplaceAll(msg, "{{"+fmt.Sprint(entry.Key)+"}}", entry.Name)
+	}
+	if strings.TrimSpace(msg) == "" {
+		for _, r := range t.LocaleResources {
+			if r.Lang == "zh-Hans" && strings.TrimSpace(r.Text) != "" {
+				msg = r.Text
+				break
+			}
+			if msg == "" && strings.TrimSpace(r.Text) != "" {
+				msg = r.Text
+			}
+		}
 	}
 	return strings.TrimSpace(msg)
 }
@@ -771,6 +786,7 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		ResourceURL addr   `json:"resource_url"`
 		DurationMS  int64  `json:"duration"`
 		AIAudioText string `json:"ai_audio_text"`
+		Description string `json:"description"`
 	}
 	json.Unmarshal(content, &body)
 	body.Tips = body.imTip.text()
@@ -778,6 +794,7 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 	case kind == 1 || body.Tips != "":
 		m.Tip, m.Text = true, body.Tips
 	case kind == 27:
+		logUnknownIM(m.ServerID, kind, body.AweType, content)
 		m.Text = "[图片]"
 	case kind == 30:
 		m.Text = "[视频]"
@@ -836,6 +853,8 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		default:
 			m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
 		}
+	case body.Description != "":
+		m.Text = strings.TrimSpace(body.Description)
 	default:
 		logUnknownIM(m.ServerID, kind, body.AweType, content)
 		m.Text = "[分享或卡片，请在抖音里查看]"
