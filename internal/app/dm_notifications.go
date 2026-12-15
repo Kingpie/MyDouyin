@@ -131,6 +131,8 @@ func (a *app) runDMWebSocket(w *dmWatch) {
 			if a.dmWatch != w || a.quitting || a.dmPrefs.Disabled || !a.dmSignedIn() {
 				return
 			}
+			account := cmp.Or(w.account, a.dmAccount())
+			a.cacheIMPush(account, ev.ConvID, ev.Msg)
 			if a.dmFetching {
 				w.wsPending = true
 				return
