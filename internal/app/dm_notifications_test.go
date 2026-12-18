@@ -519,3 +519,43 @@ func TestDMImageBubbleAndCacheUpgrade(t *testing.T) {
 		t.Fatal("clicking DM image did not open picViewer")
 	}
 }
+
+func TestDMQuotedReply(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	orig := dy.Message{ServerID: 12345, Text: "原消息内容", Time: now.Add(-time.Minute)}
+	chat := dy.Chat{ID: "chat:q", ShortID: 99, Peer: dy.User{Name: "Dan", ID: "sec-dan"}, Msgs: []dy.Message{orig}}
+	pollTestDMs(t, a, chat)
+	a.openDMTarget(chat.ID)
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	var gotText string
+	var gotQuote dy.Message
+	a.sendDMQuote = func(_ dy.Chat, text string, q dy.Message) (dy.Message, error) {
+		gotText, gotQuote = text, q
+		return dy.Message{
+			ServerID: 12346,
+			Mine:     true,
+			Text:     text,
+			Time:     now,
+			Quote:    &dy.Quote{ServerID: q.ServerID, Sender: q.Sender, Text: q.Text},
+		}, nil
+	}
+
+	a.setDMReply(a.dms, a.dms.chats[0], orig)
+	tt := newTester(a)
+	tt.Frame()
+	if _, ok := tt.Find("引用 Dan：原消息内容"); !ok {
+		t.Fatalf("missing quote bar: %q", tt.Texts())
+	}
+	a.dms.draft = "收到"
+	a.sendDirectMessage(a.dms)
+	drain(t, a, func() bool { return !a.dms.sending })
+	if gotText != "收到" || gotQuote.ServerID != 12345 || a.dms.replyTo[chat.ID] != nil {
+		t.Fatalf("sendDMQuote = (%q, %+v), replyTo=%v", gotText, gotQuote, a.dms.replyTo)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Dan：原消息内容"); !ok {
+		t.Fatalf("missing quote in sent bubble: %q", tt.Texts())
+	}
+}

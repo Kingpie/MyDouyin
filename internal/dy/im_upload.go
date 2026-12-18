@@ -117,7 +117,7 @@ func (c *Client) SendAttachment(ch Chat, a *DMAttachment, progress func(int)) (M
 			a.content = body
 		}
 	}
-	return c.sendIM(ch, a.kind, a.content, a.sent, a.clientID)
+	return c.sendIM(ch, a.kind, a.content, a.sent, a.clientID, nil)
 }
 
 const imUploadConfigPath = "/aweme/v1/web/im/upload/config/v2"

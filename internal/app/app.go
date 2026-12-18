@@ -433,6 +433,7 @@ type app struct {
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
 	fetchDMHistory  func(dy.Chat, uint64) ([]dy.Message, uint64, bool, error)
+	sendDMQuote     func(dy.Chat, string, dy.Message) (dy.Message, error)
 	dmFetching      bool
 	dmPrefs         dmNotificationSettings
 	dmWatch         *dmWatch
@@ -879,6 +880,7 @@ type dms struct {
 	sending   bool
 	sendChat  string
 	sendError string
+	replyTo   map[string]*dy.Message
 	history   map[string]*dmHistoryState
 }
 
@@ -957,15 +959,20 @@ func (a *app) sendDirectMessage(d *dms) {
 	if send == nil && a.c != nil {
 		send = a.c.SendDirectMessage
 	}
+	sendQuote := a.sendDMQuote
+	if sendQuote == nil && a.c != nil {
+		sendQuote = a.c.SendQuotedMessage
+	}
 	ch := d.chats[d.open]
 	queue := d.pending[ch.ID]
+	quote := d.replyTo[ch.ID]
 	draft := d.draft
 	text := strings.TrimSpace(draft)
 	if len(queue) == 0 && text == "" {
 		return
 	}
 	attach := a.sendAttachment
-	if len(queue) > 0 && attach == nil || len(queue) == 0 && send == nil {
+	if len(queue) > 0 && attach == nil || len(queue) == 0 && send == nil && (quote == nil || sendQuote == nil) {
 		d.sendError = "要先扫码登录抖音"
 		return
 	}
@@ -979,6 +986,8 @@ func (a *app) sendDirectMessage(d *dms) {
 		var err error
 		if len(queue) > 0 {
 			msg, err = attach(ch, queue[0].file, func(percent int) { a.post(func() { d.progress = percent }) })
+		} else if quote != nil && sendQuote != nil {
+			msg, err = sendQuote(ch, text, *quote)
 		} else {
 			msg, err = send(ch, text)
 		}
@@ -1061,6 +1070,9 @@ func (a *app) sendDirectMessage(d *dms) {
 				return
 			}
 			delete(d.drafts, ch.ID)
+			if quote != nil {
+				delete(d.replyTo, ch.ID)
+			}
 			if viewingSentChat && d.draft == draft {
 				d.draft = ""
 			}
@@ -5910,6 +5922,7 @@ func Run() error {
 	a.setLater = c.SetWatchLater
 	a.sendWatched = c.Watched
 	a.sendDM = c.SendDirectMessage
+	a.sendDMQuote = c.SendQuotedMessage
 	a.sendAttachment = c.SendAttachment
 	a.sendDanmaku = func(id string, at time.Duration, text string) error {
 		if a.me.UID == "" {

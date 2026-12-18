@@ -554,6 +554,46 @@ func TestChatImageInlinePic(t *testing.T) {
 	}
 }
 
+func TestChatQuotedMessageEncodeDecode(t *testing.T) {
+	ch := Chat{ID: "0:1:2", ShortID: 99, InboxType: 1, Peer: User{ID: "sec-peer", UID: "200", Name: "Peer"}}
+	quote := Message{ServerID: 7720526434994112049, Text: "测试一下数据"}
+	content := []byte(`{"aweType":703,"type":0,"richTextInfos":[],"text":"1"}`)
+	req := buildSendMessageRequest(ch, 100, "cid-1", 7, content, time.UnixMilli(1700000000000), &quote)
+
+	fs, err := fields(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msgBytes []byte
+	for _, f := range fs {
+		if f.n == 8 {
+			inner, _ := fields(f.raw)
+			for _, g := range inner {
+				if g.n == 100 {
+					msgBytes = g.raw
+				}
+			}
+		}
+	}
+	mfs, _ := fields(msgBytes)
+	var refRaw []byte
+	for _, f := range mfs {
+		if f.n == 11 {
+			refRaw = f.raw
+		}
+	}
+	q := parseIMQuote(refRaw)
+	if q == nil || q.ServerID != 7720526434994112049 || q.Text != "测试一下数据" || q.Sender.Name != "Peer" {
+		t.Fatalf("parseIMQuote = %+v", q)
+	}
+
+	recvRaw := pb(nil).uint(3, 888).uint(6, 7).uint(7, 200).str(8, `{"text":"1"}`).uint(10, 1700000001000).bytes(15, refRaw).str(14, "sec-peer")
+	recv, ok, err := parseIMMessage(recvRaw, 10, "me", false)
+	if err != nil || !ok || recv.Quote == nil || recv.Quote.ServerID != 7720526434994112049 {
+		t.Fatalf("parseIMMessage with quote = %+v, ok=%v, err=%v", recv, ok, err)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)

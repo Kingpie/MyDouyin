@@ -6087,6 +6087,18 @@ func (a *app) dmReplyInput(c *ui.Context, d *dms, open *dy.Chat) {
 	wrap := ui.Column(c.Key("dm-compose")).Padding(8, 12, 12, 12).Gap(6)
 	wrap.Children(func() {
 		a.dmPending(c, d, open.ID)
+		if q := d.replyTo[open.ID]; q != nil {
+			qName := q.Sender.Name
+			if qName == "" {
+				qName = onOff(q.Mine, onOff(a.me.Name != "", a.me.Name, "我"), open.Peer.Name)
+			}
+			ui.Row(c.Key("dm-quote-bar")).Padding(6, 10).Gap(8).Radius(8).Background(pal.press).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, rawStr("引用 "+qName+"："+q.Text)).FontSize(12).TextColor(pal.muted).SingleLine().Shrink(1).MinWidth(0).Grow(1)
+				if iconButton(c.Key("dm-quote-clear"), iconClose, 13, pal.muted, "取消引用").Clicked() {
+					delete(d.replyTo, open.ID)
+				}
+			})
+		}
 		var smile, in ui.Element
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			files := iconButton(c.Key("dm-files"), iconFolder, 17, pal.muted, "图片、视频和文件").Disabled(d.sending || d.preparing || open.ID == "")
@@ -6216,29 +6228,62 @@ func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 				if sender {
 					ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
 						ui.Text(c, tl(m.Sender.Name)).FontSize(11).TextColor(pal.faint).SingleLine().MaxWidth(250).Margin(0, 4)
-						a.chatMessage(c, d, m, bg, ink, when)
+						a.chatMessage(c, d, *ch, m, bg, ink, when)
 					})
 				} else {
-					a.chatMessage(c, d, m, bg, ink, when)
+					a.chatMessage(c, d, *ch, m, bg, ink, when)
 				}
 			})
 		}
 	})
 }
 
+func (a *app) setDMReply(d *dms, ch dy.Chat, m dy.Message) {
+	if d == nil || ch.ID == "" || m.ServerID == 0 || m.Tip {
+		return
+	}
+	if d.replyTo == nil {
+		d.replyTo = map[string]*dy.Message{}
+	}
+	cp := m
+	if cp.Mine {
+		cp.Sender = a.me
+	} else if cp.Sender.Name == "" {
+		cp.Sender = ch.Peer
+	}
+	d.replyTo[ch.ID] = &cp
+	d.input.Focus()
+}
+
 // chatMessage draws one message's body: a sticker, a text bubble, a shared
 // comment with its work, or a shared work's cover.
-func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.Color) {
+func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, ink, when ui.Color) {
 	s := m.Share
 	switch {
 	case m.Sticker != nil:
 		a.chatSticker(c, m.Sticker, m.Text, pal.muted)
 	case m.Image != nil && len(m.Image.Data) > 0:
-		a.chatImage(c, m, bg, when)
+		a.chatImage(c, d, ch, m, bg, when)
 	case m.Voice != nil:
-		a.chatVoice(c, m, bg, ink, when)
+		a.chatVoice(c, d, ch, m, bg, ink, when)
 	case s.ID == "":
-		ui.Column(c).MaxWidth(250).Padding(8, 12).Radius(12).Background(bg).Gap(3).Children(func() {
+		bubble := ui.Column(c).MaxWidth(250).Padding(8, 12).Radius(12).Background(bg).Gap(3)
+		var actQuote, actCopy bool
+		bubble.ContextMenu(func(menu *ui.Menu) {
+			if m.ServerID != 0 {
+				actQuote = menu.Item(tl("引用回复")).Chosen()
+			}
+			if m.Text != "" {
+				actCopy = menu.Item(tl("复制")).Chosen()
+			}
+		})
+		bubble.Children(func() {
+			if m.Quote != nil {
+				qName := onOff(m.Quote.Sender.Name != "", m.Quote.Sender.Name, "对方")
+				ui.Column(c).Padding(4, 8).Radius(6).Background(ui.RGBA(0, 0, 0, 0.12)).Children(func() {
+					ui.Text(c, rawStr(qName+"："+m.Quote.Text)).FontSize(11.5).TextColor(when).MaxLines(2)
+				})
+			}
 			a.chatText(c, m.Text, 13.5, ink).Selectable()
 			timeLabel := ago(m.Time, time.Now())
 			if m.Recalled {
@@ -6246,6 +6291,16 @@ func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.
 			}
 			ui.Text(c, tl(timeLabel)).FontSize(10).TextColor(when)
 		})
+		switch {
+		case actQuote:
+			a.setDMReply(d, ch, m)
+		case actCopy:
+			if err := copyText(m.Text); err != nil {
+				a.toast = "复制失败：" + err.Error()
+			} else {
+				a.toast = "已复制"
+			}
+		}
 	case s.Comment != "":
 		w := d.works[s.ID]
 		b := ui.ButtonBase(c.Key("share")).Column().AlignItems(ui.Stretch).Width(230).Padding(10, 12).Radius(12).Background(bg).Gap(6).FocusRing(false).Label(tl(m.Text))
@@ -6654,7 +6709,7 @@ func (a *app) dmTipCard(c *ui.Context, tip *dmTip, window bool) {
 	}
 }
 
-func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
+func (a *app) chatImage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, when ui.Color) {
 	key := "@im-img:" + dmVoiceKey(m)
 	bmp := a.img.getBytes(key, m.Image.Data, pictureEdge)
 	if bmp == nil {
@@ -6677,14 +6732,19 @@ func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
 	ui.Column(c).Gap(3).Children(func() {
 		box := ui.ButtonBase(c.Key("img:" + key)).Size(w, h).Radius(12).Clip().Background(pal.press).
 			Cursor(ui.CursorPointer).FocusRing(false).Label(tl("查看大图"))
-		save := false
+		var save, quote bool
 		box.ContextMenu(func(menu *ui.Menu) {
+			if m.ServerID != 0 {
+				quote = menu.Item(tl("引用回复")).Chosen()
+			}
 			save = menu.Item(tl("保存图片")).Chosen()
 		})
 		box.Children(func() {
 			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 		})
-		if save {
+		if quote {
+			a.setDMReply(d, ch, m)
+		} else if save {
 			a.saveDMImage(m)
 		} else if box.Clicked() {
 			im := newImages(func(string) ([]byte, error) { return m.Image.Data, nil }, a.post)
@@ -6699,7 +6759,7 @@ func (a *app) chatImage(c *ui.Context, m dy.Message, bg, when ui.Color) {
 	})
 }
 
-func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {
+func (a *app) chatVoice(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, ink, when ui.Color) {
 	key := dmVoiceKey(m)
 	v := a.dmVoice
 	active := v != nil && v.key == key
@@ -6730,10 +6790,13 @@ func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {
 	ui.Column(c).MaxWidth(250).Gap(4).Children(func() {
 		b := ui.ButtonBase(c.Key("voice:" + key)).Width(width).Padding(8, 12).Radius(12).Background(bg).
 			Row().Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false).Label(tl(m.Text))
-		var actPlay, actDownload, actCopyURL, actCopyText bool
+		var actPlay, actDownload, actQuote, actCopyURL, actCopyText bool
 		b.ContextMenu(func(menu *ui.Menu) {
 			playLabel := onOff(active && v.playing, "停止播放", "播放语音")
 			actPlay = menu.Item(tl(playLabel)).Chosen()
+			if m.ServerID != 0 {
+				actQuote = menu.Item(tl("引用回复")).Chosen()
+			}
 			actDownload = menu.Item(tl("下载语音")).Chosen()
 			if len(m.Voice.URLs) > 0 {
 				actCopyURL = menu.Item(tl("复制语音链接")).Chosen()
@@ -6750,6 +6813,8 @@ func (a *app) chatVoice(c *ui.Context, m dy.Message, bg, ink, when ui.Color) {
 		switch {
 		case actPlay:
 			a.toggleDMVoice(m)
+		case actQuote:
+			a.setDMReply(d, ch, m)
 		case actDownload:
 			a.downloadDMVoice(m)
 		case actCopyURL:

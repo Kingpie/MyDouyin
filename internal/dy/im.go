@@ -209,7 +209,16 @@ type Message struct {
 	Sticker   *Sticker
 	Voice     *Voice
 	Image     *IMImage
+	Quote     *Quote
 	Time      time.Time
+}
+
+// Quote is the referenced message carried by a quoted reply.
+type Quote struct {
+	ServerID uint64
+	Type     int
+	Sender   User
+	Text     string
 }
 
 // IMImage is a direct-message image preview embedded in kind 27 messages.
@@ -376,7 +385,55 @@ func (c *Client) SendDirectMessage(ch Chat, text string) (Message, error) {
 		MentionUsers  [0]string `json:"mention_users"`
 		RichTextInfos [0]string `json:"richTextInfos"`
 	}{Text: text, AweType: 700})
-	return c.sendIM(ch, 7, content, Message{Text: text}, newIMID())
+	return c.sendIM(ch, 7, content, Message{Text: text}, newIMID(), nil)
+}
+
+// SendQuotedMessage sends a text reply quoting an earlier message in ch.
+func (c *Client) SendQuotedMessage(ch Chat, text string, quote Message) (Message, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Message{}, errors.New("请输入私信内容")
+	}
+	if quote.ServerID == 0 {
+		return c.SendDirectMessage(ch, text)
+	}
+	content, _ := json.Marshal(struct {
+		Text          string    `json:"text"`
+		AweType       int       `json:"aweType"`
+		Type          int       `json:"type"`
+		RichTextInfos [0]string `json:"richTextInfos"`
+	}{Text: text, AweType: 703})
+	sent := Message{
+		Text:  text,
+		Quote: quotedFromMessage(ch, quote),
+	}
+	return c.sendIM(ch, 7, content, sent, newIMID(), &quote)
+}
+
+func quotedFromMessage(ch Chat, quote Message) *Quote {
+	sender := quote.Sender
+	if sender.Name == "" && !quote.Mine {
+		sender = ch.Peer
+	}
+	return &Quote{
+		ServerID: quote.ServerID,
+		Type:     quoteKind(quote),
+		Sender:   sender,
+		Text:     quote.Text,
+	}
+}
+
+func quoteKind(m Message) int {
+	switch {
+	case m.Image != nil:
+		return 27
+	case m.Voice != nil:
+		return 17
+	case m.Sticker != nil:
+		return 5
+	default:
+		return 7
+	}
 }
 
 func newIMID() string {
@@ -387,7 +444,7 @@ func newIMID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
-func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clientMsgID string) (Message, error) {
+func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clientMsgID string, quote *Message) (Message, error) {
 	if ch.ID == "" || ch.ShortID == 0 {
 		return Message{}, errors.New("当前会话暂不支持回复")
 	}
@@ -412,7 +469,7 @@ func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clie
 		return Message{}, ErrNeedLogin
 	}
 	now := time.Now()
-	req := buildSendMessageRequest(ch, uint64(10000+c.imSeq.Add(1)), clientMsgID, kind, content, now)
+	req := buildSendMessageRequest(ch, uint64(10000+c.imSeq.Add(1)), clientMsgID, kind, content, now, quote)
 	deadline, _ := ctx.Deadline()
 	b, err := c.web.Eval(ctx, imSendScript(req, deadline))
 	var reply imSendReply
@@ -430,7 +487,7 @@ func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clie
 	return sent, nil
 }
 
-func buildSendMessageRequest(ch Chat, seq uint64, clientMsgID string, kind uint64, content []byte, now time.Time) pb {
+func buildSendMessageRequest(ch Chat, seq uint64, clientMsgID string, kind uint64, content []byte, now time.Time, quote *Message) pb {
 	conversationType := uint64(1)
 	if ch.Group {
 		conversationType = 2
@@ -445,7 +502,38 @@ func buildSendMessageRequest(ch Chat, seq uint64, clientMsgID string, kind uint6
 	if ch.Ticket != "" {
 		msg = msg.str(7, ch.Ticket)
 	}
-	return imRequest(100, seq, ch.InboxType, msg.str(8, clientMsgID))
+	msg = msg.str(8, clientMsgID)
+	if quote != nil && quote.ServerID != 0 {
+		q := quotedFromMessage(ch, *quote)
+		refInner, _ := json.Marshal(struct {
+			Text          string    `json:"text"`
+			AweType       int       `json:"aweType"`
+			Type          int       `json:"type"`
+			RichTextInfos [0]string `json:"richTextInfos"`
+		}{Text: q.Text, AweType: 700})
+		hint, _ := json.Marshal(struct {
+			RefMsgType    int    `json:"refmsg_type"`
+			Content       string `json:"content"`
+			RefMsgUID     string `json:"refmsg_uid"`
+			RefMsgSecUID  string `json:"refmsg_sec_uid"`
+			Nickname      string `json:"nickname"`
+			RefMsgContent string `json:"refmsg_content"`
+			Version       int    `json:"version"`
+			ItemID        string `json:"itemId"`
+			SceneType     int    `json:"scene_type"`
+		}{
+			RefMsgType:    q.Type,
+			Content:       q.Text,
+			RefMsgUID:     q.Sender.UID,
+			RefMsgSecUID:  q.Sender.ID,
+			Nickname:      q.Sender.Name,
+			RefMsgContent: string(refInner),
+			Version:       1,
+			SceneType:     2,
+		})
+		msg = msg.bytes(11, pb(nil).uint(1, quote.ServerID).str(2, string(hint)))
+	}
+	return imRequest(100, seq, ch.InboxType, msg)
 }
 
 var errIMUnconfirmed = errors.New("私信发送结果未确认，请稍后刷新私信确认")
@@ -768,6 +856,10 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			content = x.raw
 		case 10:
 			m.Time = time.UnixMilli(int64(x.v))
+		case 11, 15, 16:
+			if q := parseIMQuote(x.raw); q != nil {
+				m.Quote = q
+			}
 		case 14:
 			sender = string(x.raw)
 		}
@@ -904,6 +996,53 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		m.Sender.ID = sender
 	}
 	return m, true, nil
+}
+
+func parseIMQuote(raw []byte) *Quote {
+	fs, err := fields(raw)
+	if err != nil {
+		return nil
+	}
+	var sid uint64
+	var hint []byte
+	for _, f := range fs {
+		switch f.n {
+		case 1:
+			sid = f.v
+		case 2:
+			hint = f.raw
+		}
+	}
+	if sid == 0 || len(hint) == 0 {
+		return nil
+	}
+	var h struct {
+		Type     int    `json:"refmsg_type"`
+		Content  string `json:"content"`
+		UID      string `json:"refmsg_uid"`
+		SecUID   string `json:"refmsg_sec_uid"`
+		Nickname string `json:"nickname"`
+	}
+	if json.Unmarshal(hint, &h) != nil || (h.Content == "" && h.Nickname == "" && h.Type == 0) {
+		return nil
+	}
+	text := strings.TrimSpace(h.Content)
+	if text == "" {
+		switch h.Type {
+		case 27:
+			text = "[图片]"
+		case 17:
+			text = "[语音]"
+		case 5:
+			text = "[表情]"
+		}
+	}
+	return &Quote{
+		ServerID: sid,
+		Type:     h.Type,
+		Sender:   User{ID: h.SecUID, UID: h.UID, Name: h.Nickname},
+		Text:     text,
+	}
 }
 
 var seenUnknownIM sync.Map
