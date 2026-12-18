@@ -6076,7 +6076,7 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 					a.setHiddenDMs(d.account, nil)
 				}
 			}
-			ui.Text(c, tl("查看私信不会标为已读")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
+			ui.Text(c, tl("打开会话将同步标为已读")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
 		} else {
 			a.dmReplyInput(c, d, open)
 		}

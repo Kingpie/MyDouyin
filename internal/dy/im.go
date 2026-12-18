@@ -120,7 +120,20 @@ func imRequest(cmd int, seq, inboxType uint64, body pb) pb {
 // imCall sends the IM command cmd with its body, a message, and returns the
 // reply's body for it.
 func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
-	req := imRequest(cmd, uint64(10000+c.imSeq.Add(1)), 1, body)
+	return c.imCallEnvelope(path, cmd, cmd, pb(nil).bytes(cmd, body))
+}
+
+func (c *Client) imCallEnvelope(path string, cmd, replyCmd int, field8 pb) ([]byte, error) {
+	seq := uint64(10000 + c.imSeq.Add(1))
+	req := pb(nil).uint(1, uint64(cmd)).uint(2, seq).str(3, "0.1.8").str(4, "").
+		uint(5, 3).uint(6, 1).str(7, "0d50935:feat/pc-im-group").bytes(8, field8).
+		str(9, "0").str(11, "douyin_pc").str(14, "360000")
+	for _, kv := range [][2]string{{"session_aid", "6383"}, {"session_did", "0"}, {"app_name", "douyin_pc"},
+		{"priority_region", "cn"}, {"user_agent", ua}, {"cookie_enabled", "true"},
+		{"browser_language", "zh-CN"}, {"browser_platform", "MacIntel"}} {
+		req = req.bytes(15, pb(nil).str(1, kv[0]).str(2, kv[1]))
+	}
+	req = req.uint(18, 1).str(21, "douyin_web").str(22, "web_sdk")
 	hr, err := http.NewRequest("POST", "https://imapi.douyin.com"+path, bytes.NewReader(req))
 	if err != nil {
 		return nil, err
@@ -148,7 +161,7 @@ func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return imReply(path, cmd, b)
+	return imReply(path, replyCmd, b)
 }
 
 func imReply(path string, cmd int, b []byte) ([]byte, error) {
@@ -201,6 +214,7 @@ type Chat struct {
 type Message struct {
 	ServerID  uint64
 	Order     uint64
+	IndexV2   uint64
 	Mine, Tip bool
 	Recalled  bool
 	Sender    User // in a group chat, who sent one not the user's
@@ -313,6 +327,40 @@ func (c *Client) Chats() ([]Chat, error) {
 	}
 	sort.SliceStable(chats, func(a, b int) bool { return last(chats[a]).After(last(chats[b])) })
 	return chats, c.names(chats)
+}
+
+// MarkRead reports ch's latest message index as read to Douyin (cmd 2002 /
+// field 604) so unread counts clear across devices.
+func (c *Client) MarkRead(ch Chat) error {
+	if ch.ID == "" || ch.ShortID == 0 {
+		return nil
+	}
+	var maxOrder, maxIndexV2 uint64
+	for _, m := range ch.Msgs {
+		if m.Order > maxOrder {
+			maxOrder = m.Order
+		}
+		if m.IndexV2 > maxIndexV2 {
+			maxIndexV2 = m.IndexV2
+		}
+	}
+	if maxOrder == 0 {
+		return nil
+	}
+	convType := uint64(1)
+	if ch.Group {
+		convType = 2
+	}
+	inner := pb(nil).str(1, ch.ID).uint(2, ch.ShortID).uint(3, convType).
+		uint(4, maxOrder).uint(5, 0).uint(6, 0)
+	if maxIndexV2 > 0 {
+		inner = inner.uint(7, maxIndexV2)
+	}
+	if ch.Ticket != "" {
+		inner = inner.str(9, ch.Ticket)
+	}
+	_, err := c.imCallEnvelope("/v1/conversation/mark_read", 2002, 2002, pb(nil).bytes(604, inner))
+	return err
 }
 
 // ChatHistory fetches one older page of messages for ch via get_by_conversation
@@ -864,6 +912,8 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 			}
 		case 14:
 			sender = string(x.raw)
+		case 17:
+			m.IndexV2 = x.v
 		}
 	}
 	var body struct {

@@ -224,6 +224,9 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 			}
 			cursor.keys[key] = true
 			if w.baseline.IsZero() || hidden || reading == ch.ID {
+				if reading == ch.ID {
+					a.markDMRead(ch)
+				}
 				continue
 			}
 			n++
@@ -318,6 +321,17 @@ func (a *app) readDMs(id string) {
 		delete(w.unread, id)
 	}
 	a.syncTray()
+}
+
+func (a *app) markDMRead(ch dy.Chat) {
+	if a.c == nil || ch.ID == "" || ch.ShortID == 0 || a.quitting {
+		return
+	}
+	go func() {
+		if err := a.c.MarkRead(ch); err != nil {
+			log.Printf("douyin: mark DM read: %v", err)
+		}
+	}()
 }
 
 func (a *app) openDMNotice(id string) bool {

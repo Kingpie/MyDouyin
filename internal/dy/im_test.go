@@ -594,6 +594,53 @@ func TestChatQuotedMessageEncodeDecode(t *testing.T) {
 	}
 }
 
+func TestMarkRead(t *testing.T) {
+	var seenConv string
+	var seenShort, seenType, seenOrder, seenV2 uint64
+	c := &Client{signer: sign.New(ua), http: &http.Client{Transport: funcRT(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/v1/conversation/mark_read" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		fs, _ := fields(raw)
+		for _, f := range fs {
+			if f.n == 8 {
+				inner, _ := fields(f.raw)
+				for _, g := range inner {
+					if g.n == 604 {
+						q, _ := fields(g.raw)
+						for _, x := range q {
+							switch x.n {
+							case 1:
+								seenConv = string(x.raw)
+							case 2:
+								seenShort = x.v
+							case 3:
+								seenType = x.v
+							case 4:
+								seenOrder = x.v
+							case 7:
+								seenV2 = x.v
+							}
+						}
+					}
+				}
+			}
+		}
+		body := pb(nil).uint(3, 0).bytes(6, pb(nil).bytes(2002, nil))
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})}}
+	c.login.Store(&login{cookie: "sessionid=s"})
+	err := c.MarkRead(Chat{
+		ID:      "0:1:2",
+		ShortID: 769559,
+		Msgs:    []Message{{Order: 1672502484410001, IndexV2: 8441}},
+	})
+	if err != nil || seenConv != "0:1:2" || seenShort != 769559 || seenType != 1 || seenOrder != 1672502484410001 || seenV2 != 8441 {
+		t.Fatalf("MarkRead = %v, conv=%q short=%d type=%d order=%d v2=%d", err, seenConv, seenShort, seenType, seenOrder, seenV2)
+	}
+}
+
 type imTestWeb struct {
 	fakeWeb
 	send func([]byte) (imSendReply, error)
