@@ -6261,7 +6261,19 @@ func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, i
 	s := m.Share
 	switch {
 	case m.Sticker != nil:
-		a.chatSticker(c, m.Sticker, m.Text, pal.muted)
+		box := ui.Box(c.Key("sticker-wrap"))
+		var quote bool
+		box.ContextMenu(func(menu *ui.Menu) {
+			if m.ServerID != 0 {
+				quote = menu.Item(tl("引用回复")).Chosen()
+			}
+		})
+		box.Children(func() {
+			a.chatSticker(c, m.Sticker, m.Text, pal.muted)
+		})
+		if quote {
+			a.setDMReply(d, ch, m)
+		}
 	case m.Image != nil && len(m.Image.Data) > 0:
 		a.chatImage(c, d, ch, m, bg, when)
 	case m.Voice != nil:
@@ -6284,7 +6296,7 @@ func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, i
 					ui.Text(c, rawStr(qName+"："+m.Quote.Text)).FontSize(11.5).TextColor(when).MaxLines(2)
 				})
 			}
-			a.chatText(c, m.Text, 13.5, ink).Selectable()
+			a.chatText(c, m.Text, 13.5, ink)
 			timeLabel := ago(m.Time, time.Now())
 			if m.Recalled {
 				timeLabel += " · 已撤回"
@@ -6304,6 +6316,12 @@ func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, i
 	case s.Comment != "":
 		w := d.works[s.ID]
 		b := ui.ButtonBase(c.Key("share")).Column().AlignItems(ui.Stretch).Width(230).Padding(10, 12).Radius(12).Background(bg).Gap(6).FocusRing(false).Label(tl(m.Text))
+		var quote bool
+		b.ContextMenu(func(menu *ui.Menu) {
+			if m.ServerID != 0 {
+				quote = menu.Item(tl("引用回复")).Chosen()
+			}
+		})
 		b.Children(func() {
 			if s.Commenter != "" {
 				ui.Text(c, tl("分享 @"+s.Commenter+" 的评论")).FontSize(11.5).TextColor(when).SingleLine()
@@ -6320,12 +6338,20 @@ func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, i
 				})
 			})
 		})
-		if b.Clicked() {
+		if quote {
+			a.setDMReply(d, ch, m)
+		} else if b.Clicked() {
 			a.playShare(d, s)
 		}
 	default:
 		w := d.works[s.ID]
 		b := ui.ButtonBase(c.Key("share")).Size(120, 160).Radius(10).Clip().FocusRing(false).Label(tl(m.Text))
+		var quote bool
+		b.ContextMenu(func(menu *ui.Menu) {
+			if m.ServerID != 0 {
+				quote = menu.Item(tl("引用回复")).Chosen()
+			}
+		})
 		b.Children(func() {
 			a.shareCover(c, b, onOff(s.Cover != "", s.Cover, w.Cover), 120, 160, 30)
 			if s.Album {
@@ -6339,7 +6365,9 @@ func (a *app) chatMessage(c *ui.Context, d *dms, ch dy.Chat, m dy.Message, bg, i
 				})
 			}
 		})
-		if b.Clicked() {
+		if quote {
+			a.setDMReply(d, ch, m)
+		} else if b.Clicked() {
 			a.playShare(d, s)
 		}
 	}
