@@ -534,11 +534,10 @@ func TestDMQuotedReply(t *testing.T) {
 	a.sendDMQuote = func(_ dy.Chat, text string, q dy.Message) (dy.Message, error) {
 		gotText, gotQuote = text, q
 		return dy.Message{
-			ServerID: 12346,
-			Mine:     true,
-			Text:     text,
-			Time:     now,
-			Quote:    &dy.Quote{ServerID: q.ServerID, Sender: q.Sender, Text: q.Text},
+			Mine:  true,
+			Text:  text,
+			Time:  now,
+			Quote: &dy.Quote{ServerID: q.ServerID, Sender: q.Sender, Text: q.Text},
 		}, nil
 	}
 
@@ -551,6 +550,12 @@ func TestDMQuotedReply(t *testing.T) {
 	a.dms.draft = "收到"
 	a.sendDirectMessage(a.dms)
 	drain(t, a, func() bool { return !a.dms.sending })
+	// Simulate server echo arriving with ServerID != 0 and Quote == nil; must deduplicate and keep Quote.
+	echo := dy.Message{ServerID: 99001, Mine: true, Text: "收到", Time: now.Add(time.Second)}
+	pollTestDMs(t, a, dy.Chat{ID: chat.ID, ShortID: 99, Peer: chat.Peer, Msgs: []dy.Message{orig, echo}})
+	if got := a.dms.chats[0].Msgs; len(got) != 2 || got[1].ServerID != 99001 || got[1].Quote == nil {
+		t.Fatalf("duplicate or lost quote on echo: %+v", got)
+	}
 	if gotText != "收到" || gotQuote.ServerID != 12345 || a.dms.replyTo[chat.ID] != nil {
 		t.Fatalf("sendDMQuote = (%q, %+v), replyTo=%v", gotText, gotQuote, a.dms.replyTo)
 	}

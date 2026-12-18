@@ -116,15 +116,36 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 
 	seen := make(map[dmMsgKey]bool, len(cached)+len(incoming))
 	out := make([]dy.Message, 0, len(cached)+len(incoming))
+	var localPending []dy.Message
 	for _, m := range cached {
+		if m.ServerID == 0 && m.Mine && !m.Tip {
+			// Match against incoming server-confirmed echo of our optimistic send.
+			matched := false
+			for _, cur := range incoming {
+				if cur.ServerID != 0 && cur.Mine && !cur.Tip && cur.Text == m.Text && absDuration(cur.Time.Sub(m.Time)) <= 2*time.Minute {
+					matched = true
+					if m.Quote != nil {
+						localPending = append(localPending, m)
+					}
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+		}
 		if m.ServerID != 0 && !m.Tip {
 			if cur, ok := inBySID[m.ServerID]; ok {
 				if cur.Tip && strings.Contains(cur.Text, "撤回") {
 					m.Recalled = true
 				} else if !cur.Tip {
 					recalled := m.Recalled
+					quote := m.Quote
 					m = cur
 					m.Recalled = recalled
+					if m.Quote == nil {
+						m.Quote = quote
+					}
 				}
 			} else if (!minT.IsZero() && !m.Time.IsZero() && !m.Time.Before(minT) && !m.Time.After(maxT)) ||
 				(!maxRecallT.IsZero() && !m.Time.IsZero() && !m.Time.After(maxRecallT) && maxRecallT.Sub(m.Time) <= 3*time.Minute) {
@@ -138,6 +159,14 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 		}
 	}
 	for _, m := range incoming {
+		if m.ServerID != 0 && m.Mine && m.Quote == nil {
+			for _, lp := range localPending {
+				if lp.Text == m.Text && absDuration(m.Time.Sub(lp.Time)) <= 2*time.Minute {
+					m.Quote = lp.Quote
+					break
+				}
+			}
+		}
 		k := msgIdentity(m)
 		if seen[k] {
 			continue
@@ -149,6 +178,13 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 		return out[i].Time.Before(out[j].Time)
 	})
 	return out
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 func (a *app) syncDMCache(account string, chats []dy.Chat) []dy.Chat {
