@@ -165,7 +165,7 @@ func (a *app) preloadNextVideo(p *page) {
 		a.preload.close()
 		return
 	}
-	if sp, ok := current.vp.(*streamPlayer); ok && sp.engine != nil && a.mode == modeDouyin && !sp.preloadReady {
+	if sp, ok := current.vp.(*streamPlayer); ok && sp.engine != nil && a.isShortVideo() && !sp.preloadReady {
 		if !a.preload.matches(next, videoQuality(next.v, a.quality).URL) || !a.preload.asset.Ready() {
 			a.preload.close()
 		}

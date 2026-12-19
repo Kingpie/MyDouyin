@@ -5364,7 +5364,7 @@ func (a *app) seekBuffering(s *slot, at time.Duration, now time.Time) (show bool
 // watch follows where s plays, at, and reports whether it has looped back
 // to its start with 连播 on: the next video is to play instead.
 func (a *app) watch(s *slot, at time.Duration) bool {
-	if sp, ok := s.vp.(*streamPlayer); ok && sp.engine != nil && a.mode == modeDouyin {
+	if sp, ok := s.vp.(*streamPlayer); ok && sp.engine != nil && a.isShortVideo() {
 		ready := !a.paused && !s.seeking && sp.pictureMoving && (sp.preloadReady || sp.live.CanPreload(at, s.v.Duration))
 		if ready != sp.preloadReady {
 			sp.preloadReady = ready

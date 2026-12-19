@@ -37,8 +37,9 @@ import (
 )
 
 const (
-	maxPlaylistBytes = 4 << 20
-	vodHeadCacheSize = 256 << 10 // 256 KiB preflight head cache for instant VOD startup
+	maxPlaylistBytes       = 4 << 20
+	vodHeadCacheSize       = 256 << 10 // 256 KiB preflight head cache for instant VOD startup
+	proxiedPreloadHeadSize = 1 << 20   // 1 MiB bounded head preload for overseas/proxied streams (e.g. TikTok)
 )
 
 var m3u8URIAttr = regexp.MustCompile(`URI="([^"]+)"`)
@@ -1831,7 +1832,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			// after detecting TS or FLV. A one-byte range prevents both.
 			if !candWantManifest {
 				if vod && opts.preloadHead {
-					req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", vodHeadCacheSize-1))
+					req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", opts.preloadHeadLimit()-1))
 				} else if vod {
 					req.Header.Set("Range", "bytes=0-")
 				} else if route.passthrough {
@@ -2011,7 +2012,11 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 					route.noteBytes(n)
 				}}
 				headFrom := time.Now()
-				head, rerr := io.ReadAll(io.LimitReader(headReader, vodHeadCacheSize))
+				headLimit := int64(vodHeadCacheSize)
+				if opts.preloadHead {
+					headLimit = int64(opts.preloadHeadLimit())
+				}
+				head, rerr := io.ReadAll(io.LimitReader(headReader, headLimit))
 				headTook := time.Since(headFrom)
 				if rerr == nil && len(head) > 0 && hasTotal && total > 0 {
 					if shouldNormalizeMP4MIME(source, ct, ext, head) {

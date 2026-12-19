@@ -12,8 +12,18 @@ func (opts StreamOptions) forPreload() StreamOptions {
 	opts.Headers = maps.Clone(opts.Headers)
 	opts.DecryptKey = slices.Clone(opts.DecryptKey)
 	opts.FallbackSources = slices.Clone(opts.FallbackSources)
-	opts.preloadHead = opts.SplitMP4Audio && splitAudioSupported
+	// Keep background preloads bounded to a head range for split MP4s and
+	// proxied overseas streams (e.g. TikTok) so they do not hold open a
+	// full-body stream competing with the current video.
+	opts.preloadHead = (opts.SplitMP4Audio && splitAudioSupported) || opts.Client != nil
 	return opts
+}
+
+func (opts StreamOptions) preloadHeadLimit() int {
+	if opts.preloadHead && opts.Client != nil {
+		return proxiedPreloadHeadSize
+	}
+	return vodHeadCacheSize
 }
 
 // Ready reports whether a proxy preload has finished and can be kept without
