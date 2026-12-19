@@ -923,6 +923,9 @@ func (a *app) openChat(d *dms, i int) {
 	d.jump = ""
 	a.readDMs(d.chats[i].ID)
 	a.markDMRead(d.chats[i])
+	if a.signedIn {
+		a.web.warmFull()
+	}
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 	d.open = i

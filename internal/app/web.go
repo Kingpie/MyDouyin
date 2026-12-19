@@ -139,8 +139,8 @@ func (w *web) expire(gen int) {
 	if gen != w.idleGen || w.v == nil {
 		return
 	}
-	// While the comments show, logged in, their replies and likes go through the page (warm).
-	if w.busy > 0 || w.a.loginOpen || w.layout || w.a.sheet != nil && w.a.signedIn {
+	// While the comments or DMs show, logged in, replies and sends go through the page (warm).
+	if w.busy > 0 || w.a.loginOpen || w.layout || (w.a.sheet != nil || w.a.dms != nil) && w.a.signedIn {
 		w.touch()
 		return
 	}
@@ -159,6 +159,23 @@ func (w *web) warm() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		w.page(ctx)
+	}()
+}
+
+// warmFull preloads the full douyin.com page (with webpackChunkdouyin_web) so
+// DM sends do not cold-start WebView2 or double-load from signPage.
+func (w *web) warmFull() {
+	if w.closed || w.a == nil || w.a.win == nil {
+		return
+	}
+	if w.v != nil && !w.signOnly {
+		w.touch()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = w.Load(ctx, douyinHome, false)
 	}()
 }
 

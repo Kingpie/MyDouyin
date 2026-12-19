@@ -506,7 +506,10 @@ func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clie
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
+	started := time.Now()
+	reloaded := false
 	if ready, rerr := c.web.Eval(ctx, `location.origin === "https://www.douyin.com" && !!window.webpackChunkdouyin_web`); rerr != nil || string(ready) != "true" {
+		reloaded = true
 		if err := c.web.Load(ctx, LoginURL, false); err != nil {
 			return Message{}, errors.New("抖音私信页面加载失败，请稍后再试")
 		}
@@ -533,6 +536,7 @@ func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clie
 		return Message{}, err
 	}
 	c.syncCookies()
+	log.Printf("dy: im send took %v (reloaded=%v)", time.Since(started).Round(time.Millisecond), reloaded)
 	sent.Mine, sent.Time = true, now
 	return sent, nil
 }
