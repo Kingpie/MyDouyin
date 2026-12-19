@@ -487,6 +487,45 @@ func TestDMAntiRecallAndPersistence(t *testing.T) {
 	}
 }
 
+func TestDMAntiRecallHidedPlaceholder(t *testing.T) {
+	a, _ := dmTestApp(t)
+	now := a.clockNow()
+	voice := dy.Message{
+		ServerID: 7720649101730186789,
+		Text:     `[语音 5"]`,
+		Time:     now.Add(-5 * time.Second),
+		Voice:    &dy.Voice{URLs: []string{"https://example.com/v.m4a"}, Duration: 5 * time.Second},
+	}
+	a.cacheIMPush("A", "chat:voice-recall", voice)
+
+	// Server keeps the same ServerID but replaces its body with "Recall Content Hided" (Tip=false, Voice=nil).
+	hided := dy.Message{
+		ServerID: 7720649101730186789,
+		Text:     "Recall Content Hided",
+		Time:     now.Add(-5 * time.Second),
+	}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:voice-recall", Peer: dy.User{Name: "Carol"}, Msgs: []dy.Message{hided}})
+	a.openDMTarget("chat:voice-recall")
+	drain(t, a, func() bool { return !a.dmFetching })
+
+	got := a.dms.chats[0].Msgs
+	if len(got) != 1 || got[0].Text != `[语音 5"]` || got[0].Voice == nil || !got[0].Recalled {
+		t.Fatalf("Recall Content Hided overwrote cached voice: %+v", got)
+	}
+
+	// Unknown-card fallback must also not overwrite a real cached message.
+	fallback := dy.Message{
+		ServerID: 7720649101730186789,
+		Text:     "[分享或卡片，请在抖音里查看]",
+		Time:     now.Add(-5 * time.Second),
+	}
+	pollTestDMs(t, a, dy.Chat{ID: "chat:voice-recall", Peer: dy.User{Name: "Carol"}, Msgs: []dy.Message{fallback}})
+	got = a.dms.chats[0].Msgs
+	if len(got) != 1 || got[0].Text != `[语音 5"]` || got[0].Voice == nil || !got[0].Recalled {
+		t.Fatalf("fallback overwrote cached voice: %+v", got)
+	}
+}
+
 func TestDMImageBubbleAndCacheUpgrade(t *testing.T) {
 	a, _ := dmTestApp(t)
 	a.img = newImages(nil, a.post)

@@ -1036,6 +1036,9 @@ func parseIMMessage(raw []byte, myUID uint64, mySecUID string, group bool) (Mess
 		}
 	case body.Description != "":
 		m.Text = strings.TrimSpace(body.Description)
+	case kind == 40001 || kind == 50002 || kind == 70002:
+		// Internal IM control/command messages (e.g., recall / sync signals).
+		return Message{}, false, nil
 	default:
 		logUnknownIM(m.ServerID, kind, body.AweType, content)
 		m.Text = "[分享或卡片，请在抖音里查看]"

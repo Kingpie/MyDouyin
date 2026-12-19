@@ -57,11 +57,20 @@ func (a *app) saveDMCache(account string) {
 	}
 }
 
+func isRecallPlaceholder(m dy.Message) bool {
+	if m.Tip && strings.Contains(m.Text, "撤回") {
+		return true
+	}
+	t := strings.TrimSpace(m.Text)
+	return strings.EqualFold(t, "Recall Content Hided") ||
+		strings.EqualFold(t, "Recall Content Hidden")
+}
+
 // cacheIMPush immediately records a WebSocket-pushed message into the local
 // cache before the follow-up HTTP refresh completes, so even sub-second recalls
 // are preserved.
 func (a *app) cacheIMPush(account, convID string, m dy.Message) {
-	if account == "" || convID == "" || m.ServerID == 0 || m.Tip {
+	if account == "" || convID == "" || m.ServerID == 0 || m.Tip || isRecallPlaceholder(m) {
 		return
 	}
 	cache := a.ensureDMCache(account)
@@ -108,7 +117,7 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 			if maxT.IsZero() || m.Time.After(maxT) {
 				maxT = m.Time
 			}
-			if m.Tip && strings.Contains(m.Text, "撤回") && (maxRecallT.IsZero() || m.Time.After(maxRecallT)) {
+			if isRecallPlaceholder(m) && (maxRecallT.IsZero() || m.Time.After(maxRecallT)) {
 				maxRecallT = m.Time
 			}
 		}
@@ -136,15 +145,27 @@ func preserveRecalledMessages(cached, incoming []dy.Message) []dy.Message {
 		}
 		if m.ServerID != 0 && !m.Tip {
 			if cur, ok := inBySID[m.ServerID]; ok {
-				if cur.Tip && strings.Contains(cur.Text, "撤回") {
+				if isRecallPlaceholder(cur) {
 					m.Recalled = true
 				} else if !cur.Tip {
-					recalled := m.Recalled
-					quote := m.Quote
-					m = cur
-					m.Recalled = recalled
-					if m.Quote == nil {
-						m.Quote = quote
+					if cur.Text == "[分享或卡片，请在抖音里查看]" && m.Text != "" && m.Text != "[分享或卡片，请在抖音里查看]" {
+						// Keep cached original message instead of overwriting with an unknown-card fallback.
+					} else {
+						recalled := m.Recalled
+						quote := m.Quote
+						img := m.Image
+						voice := m.Voice
+						m = cur
+						m.Recalled = recalled
+						if m.Quote == nil {
+							m.Quote = quote
+						}
+						if m.Image == nil {
+							m.Image = img
+						}
+						if m.Voice == nil {
+							m.Voice = voice
+						}
 					}
 				}
 			} else if (!minT.IsZero() && !m.Time.IsZero() && !m.Time.Before(minT) && !m.Time.After(maxT)) ||
