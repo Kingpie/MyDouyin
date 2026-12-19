@@ -48,3 +48,37 @@ jobs:
             gh release create $tag mydouyin-windows-amd64.zip --title $title --notes "Automated Windows build from ${{ github.sha }}" --prerelease
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Notify iPhone via Bark
+        if: always()
+        env:
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+          REF_NAME: ${{ github.ref_name }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $raw = [string]$env:BARK_KEY
+          $raw = $raw.Trim().TrimEnd('/')
+          if (-not $raw) {
+            Write-Host "BARK_KEY not configured, skipping notification."
+            exit 0
+          }
+          $endpoint = if ($raw -match '^https?://') { $raw } else { "https://api.day.app/$raw" }
+          $tag = if ($env:REF_NAME -in @('main', 'master')) { 'latest' } else { 'im-ws-preview' }
+          $shortSha = if ($env:GITHUB_SHA.Length -ge 7) { $env:GITHUB_SHA.Substring(0, 7) } else { $env:GITHUB_SHA }
+          if ($env:JOB_STATUS -eq 'success') {
+            $title = 'MyDouyin 编译成功'
+            $body = "分支 $env:REF_NAME ($shortSha)，点击下载"
+            $url = "https://github.com/${{ github.repository }}/releases/download/$tag/mydouyin-windows-amd64.zip"
+          } else {
+            $title = 'MyDouyin 编译失败'
+            $body = "分支 $env:REF_NAME ($shortSha)，点击查看日志"
+            $url = "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          $payload = @{
+            title = $title
+            body  = $body
+            url   = $url
+            group = 'MyDouyin'
+          } | ConvertTo-Json -Compress
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+          Invoke-RestMethod -Uri $endpoint -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes | Out-Null
