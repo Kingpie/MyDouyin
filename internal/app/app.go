@@ -742,6 +742,7 @@ type app struct {
 	// MyTikTok's state (platform.go, tt_web.go).
 	tt                   *tiktok.Client
 	ttWeb                ttWeb
+	igWeb                igWeb
 	overseas             overseasWeb
 	proxyURL             string
 	proxyDraft           string
@@ -5797,7 +5798,7 @@ func (a *app) shutdownBeforeDestroy() {
 	}
 	a.quitting = true
 	a.stopDMWatch()
-	a.web.closed, a.ttWeb.closed, a.ytWeb.closed, a.guestSigner.closed = true, true, true, true
+	a.web.closed, a.ttWeb.closed, a.igWeb.closed, a.ytWeb.closed, a.guestSigner.closed = true, true, true, true, true
 	// Persist pending changes before any slow player or WebView teardown (#504).
 	if err := a.flushSettings(); err != nil {
 		log.Printf("settings: flush on close: %v", err)
@@ -5844,6 +5845,7 @@ func (a *app) shutdownBeforeDestroy() {
 	}
 	a.web.destroy()
 	a.ttWeb.destroy()
+	a.igWeb.destroy()
 	a.ytWeb.destroy()
 	a.destroyGuestLiveSigner()
 	if a.overseas.bridge != nil {
@@ -5935,6 +5937,7 @@ func Run() error {
 	a.accounts = c.Accounts()
 	a.web.session.Store(douyinSession(a.accounts.Current))
 	a.ttWeb.a = a
+	a.igWeb.a = a
 	a.ytWeb.a = a
 	c.SetWeb(&a.web)
 	a.loadSettings(settingsFile())

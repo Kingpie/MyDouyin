@@ -577,16 +577,16 @@ func TestModeLayoutSettings(t *testing.T) {
 		t.Fatalf("a first launch saves order %q hidden %q", s.ModeOrder, s.HiddenModes)
 	}
 	a := settingsApp(t, `{"modeOrder":["youtube","douyin","bogus","youtube"],
-		"hiddenModes":["douyin","hongguo","tiktok","bilibili","youtube","renren","tvbox","fanqie","live","ximalaya","dongpian"]}`)
-	if got, want := a.modes.ordered(), []appMode{modeYouTube, modeDouyin, modeHongguo, modeTikTok, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")}; !slices.Equal(got, want) {
+		"hiddenModes":["douyin","hongguo","tiktok","bilibili","youtube","renren","tvbox","fanqie","live","ximalaya","instagram","dongpian"]}`)
+	if got, want := a.modes.ordered(), []appMode{modeYouTube, modeDouyin, modeHongguo, modeTikTok, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, modeInstagram, pluginMode("dongpian")}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	if got := a.modes.shown(); !slices.Equal(got, []appMode{modeYouTube}) {
 		t.Fatalf("with every mode hidden the lists show %v, want the first", got)
 	}
 	s := a.current()
-	if !slices.Equal(s.ModeOrder, []string{"youtube", "douyin", "hongguo", "tiktok", "bilibili", "renren", "tvbox", "fanqie", "live", "ximalaya", "dongpian"}) ||
-		!slices.Equal(s.HiddenModes, []string{"douyin", "hongguo", "tiktok", "bilibili", "renren", "tvbox", "fanqie", "live", "ximalaya", "dongpian"}) {
+	if !slices.Equal(s.ModeOrder, []string{"youtube", "douyin", "hongguo", "tiktok", "bilibili", "renren", "tvbox", "fanqie", "live", "ximalaya", "instagram", "dongpian"}) ||
+		!slices.Equal(s.HiddenModes, []string{"douyin", "hongguo", "tiktok", "bilibili", "renren", "tvbox", "fanqie", "live", "ximalaya", "instagram", "dongpian"}) {
 		t.Fatalf("saved order %q hidden %q", s.ModeOrder, s.HiddenModes)
 	}
 
@@ -619,7 +619,7 @@ func TestModeLayoutSettings(t *testing.T) {
 func TestModeListsFollowLayout(t *testing.T) {
 	a, tt := allModesApp(t)
 	a.modes.move(modeHongguo, -1)
-	for _, m := range []appMode{modeTikTok, modeBili, modeYouTube, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, m := range []appMode{modeTikTok, modeBili, modeYouTube, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, modeInstagram, pluginMode("dongpian")} {
 		a.modes.hide(m, true)
 	}
 	if err := tt.Click("切换模式"); err != nil {
@@ -650,7 +650,7 @@ func TestModeSettingsPage(t *testing.T) {
 	t.Parallel()
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 	tt := newTester(a)
-	for _, m := range []appMode{modeTikTok, modeBili, modeYouTube, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, m := range []appMode{modeTikTok, modeBili, modeYouTube, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, modeInstagram, pluginMode("dongpian")} {
 		a.modes.hide(m, true)
 	}
 	a.openSettings(settingsChannels)
@@ -930,6 +930,7 @@ func TestModeGroupShortcutRepeatTogglesSiblings(t *testing.T) {
 		want appMode
 	}{
 		{ui.Key1, modeTikTok},             // already in Douyin -> flip to TikTok
+		{ui.Key1, modeInstagram},          // flip to Instagram
 		{ui.Key1, modeDouyin},             // flip back to Douyin
 		{ui.Key3, modeBili},               // enter Video group primary (Bili)
 		{ui.Key3, modeYouTube},            // flip to YouTube

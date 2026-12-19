@@ -136,6 +136,7 @@ var (
 	fanqieAccent        = ui.Hex("#fa541c")
 	liveAccent          = ui.Hex("#10b981")
 	ximalayaAccent      = ui.Hex("#f86442")
+	instagramAccent     = ui.Hex("#e1306c")
 	defaultPluginAccent = ui.Hex("#6366f1")
 )
 
@@ -188,6 +189,8 @@ func paletteFor(dark bool, mode appMode) palette {
 		p.accent = liveAccent
 	case modeXimalaya:
 		p.accent = ximalayaAccent
+	case modeInstagram:
+		p.accent = instagramAccent
 	default:
 		p.accent = douyinAccent
 	}

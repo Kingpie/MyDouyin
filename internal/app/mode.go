@@ -41,6 +41,7 @@ const (
 	modeFanqie
 	modeLive
 	modeXimalaya
+	modeInstagram
 	modePlugin
 )
 
@@ -55,6 +56,7 @@ var builtinModes = []appMode{
 	modeFanqie,
 	modeLive,
 	modeXimalaya,
+	modeInstagram,
 }
 
 func (m appMode) String() string {
@@ -83,6 +85,8 @@ func (m appMode) String() string {
 		return "live"
 	case modeXimalaya:
 		return "ximalaya"
+	case modeInstagram:
+		return "instagram"
 	}
 	return "douyin"
 }
@@ -109,6 +113,8 @@ func parseBuiltinAppMode(s string) (appMode, bool) {
 		return modeLive, true
 	case "ximalaya", "xmly", "xm", "myximalaya":
 		return modeXimalaya, true
+	case "instagram", "ig", "reels":
+		return modeInstagram, true
 	}
 	return modeDouyin, false
 }
@@ -191,6 +197,8 @@ func modeTitle(m appMode) string {
 		return "MyLive"
 	case modeXimalaya:
 		return "MyXimalaya"
+	case modeInstagram:
+		return "MyInstagram"
 	}
 	return "MyDouyin"
 }
@@ -228,6 +236,8 @@ func modeLogo(m appMode) *ui.Bitmap {
 		return liveLogo
 	case modeXimalaya:
 		return ximalayaLogo
+	case modeInstagram:
+		return instagramLogo
 	}
 	return logo
 }
@@ -1003,7 +1013,7 @@ type modeGroupDef struct {
 }
 
 var modeGroupDefs = [modeGroupCount]modeGroupDef{
-	modeGroupShort:   {modeGroupShort, "短视频", "短视频", []appMode{modeDouyin, modeTikTok}},
+	modeGroupShort:   {modeGroupShort, "短视频", "短视频", []appMode{modeDouyin, modeTikTok, modeInstagram}},
 	modeGroupHongguo: {modeGroupHongguo, "红果短剧", "红果", []appMode{modeHongguo}},
 	modeGroupVideo:   {modeGroupVideo, "视频社区", "长视频", []appMode{modeBili, modeYouTube}},
 	modeGroupVOD:     {modeGroupVOD, "影视剧集", "影视", []appMode{modeRenren, modeTVBox}},
@@ -1435,6 +1445,8 @@ func (a *app) suspendMode(m appMode) {
 		a.liveSuspend()
 	case modeXimalaya:
 		a.xmSuspend()
+	case modeInstagram:
+		a.igSuspend()
 	default:
 		if m.isPlugin() {
 			a.pluginSuspend(a.resolvePluginID(m))
@@ -1471,6 +1483,8 @@ func (a *app) enterMode(m appMode) {
 	case modeXimalaya:
 		a.ensureXM()
 		a.xmEnsureActiveLoaded()
+	case modeInstagram:
+		a.igEnter()
 	case modeTikTok:
 		if a.win != nil && (!a.signedIn || a.me.ID == "") {
 			a.startTikTokLogin()
@@ -1705,7 +1719,8 @@ var builtinModeAbout = [int(modePlugin)]modeAboutInfo{
 	modeTVBox:    {"MyTV", "TVBox 订阅 · T4 / CMS · 直播"},
 	modeFanqie:   {"番茄", "番茄小说 · 书架 · 阅读"},
 	modeLive:     {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音"},
-	modeXimalaya: {"喜马拉雅", "喜马拉雅 · 有声书 · 播客 · 榜单"},
+	modeXimalaya:  {"喜马拉雅", "喜马拉雅 · 有声书 · 播客 · 榜单"},
+	modeInstagram: {"Instagram", "Reels 短视频 · 网页版"},
 }
 
 func modeAboutOf(m appMode) modeAboutInfo {
