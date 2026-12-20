@@ -211,6 +211,7 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 		cursor := w.seen[ch.ID]
 		// Later syncs can fill gaps in the history even for known chats.
 		n := 0
+		sawReading := false
 		for _, m := range ch.Msgs {
 			if m.Mine || m.Tip || m.Time.IsZero() || m.Time.Before(w.baseline) || m.Time.Before(cursor.at) {
 				continue
@@ -225,7 +226,7 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 			cursor.keys[key] = true
 			if w.baseline.IsZero() || hidden || reading == ch.ID {
 				if reading == ch.ID {
-					a.markDMRead(ch)
+					sawReading = true
 				}
 				continue
 			}
@@ -235,6 +236,9 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 				name = cmp.Or(ch.Peer.Name, m.Sender.Name, tl("抖音私信"))
 				avatar = cmp.Or(ch.Peer.Avatar, m.Sender.Avatar)
 			}
+		}
+		if sawReading {
+			a.markDMRead(ch)
 		}
 		w.seen[ch.ID] = cursor
 		if n > 0 {
@@ -324,14 +328,10 @@ func (a *app) readDMs(id string) {
 }
 
 func (a *app) markDMRead(ch dy.Chat) {
-	if a.c == nil || ch.ID == "" || ch.ShortID == 0 || a.quitting {
-		return
-	}
-	go func() {
-		if err := a.c.MarkRead(ch); err != nil {
-			log.Printf("douyin: mark DM read: %v", err)
-		}
-	}()
+	// Disabled until read_badge_count (field 8 of cmd 2002) is parsed from the
+	// conversation info: omitting it resets Douyin mobile's unread calculation
+	// to badge_count - 0 (showing 99+ unread).
+	_ = ch
 }
 
 func (a *app) openDMNotice(id string) bool {
