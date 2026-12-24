@@ -2021,6 +2021,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 	case modeHongguo:
 		a.settingsModeCard(s, modeHongguo, "红果短剧 · 播放与浏览", isCurrent, false, func() {
 			a.hgAccountSettingsRow(c, s.row)
+			a.hgLANSettingsRow(c, s)
 			s.row("播放页鼠标滚轮", "按住 Alt 滚动可临时切换操作", func() {
 				cur := onOff(a.hgWheelVolume, "音量调节", "上下集切换")
 				s.seg("hgWheelAction", "播放页鼠标滚轮", cur, []string{"上下集切换", "音量调节"}, func(v string) {
