@@ -6665,7 +6665,7 @@ func (a *app) showDMTipWindow() {
 
 func (a *app) dmTipWindowView(c *ui.Context) {
 	tip := a.dmTip
-	if tip == nil || a.quitting || a.dmPrefs.Disabled {
+	if tip == nil || a.quitting || a.dmPrefs.Disabled || a.dmPrefs.NoPopup {
 		a.closeDMTip()
 		return
 	}
@@ -6684,7 +6684,7 @@ func (a *app) dmTipWindowView(c *ui.Context) {
 
 func (a *app) dmTipOverlay(c *ui.Context) {
 	tip := a.dmTip
-	if tip == nil || a.dmTipWin != nil || a.quitting || a.dmPrefs.Disabled || a.loginOpen || a.settingsOpen {
+	if tip == nil || a.dmTipWin != nil || a.quitting || a.dmPrefs.Disabled || a.dmPrefs.NoPopup || a.loginOpen || a.settingsOpen {
 		return
 	}
 	if acc := a.dmAccount(); acc != "" && tip.account != "" && acc != tip.account {

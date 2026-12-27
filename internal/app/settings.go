@@ -2762,6 +2762,8 @@ func (a *app) settingsAboutBody(s *settingsUI) {
 
 type dmNotificationSettings struct {
 	Disabled bool `json:"disabled,omitempty"`
+	NoPopup  bool `json:"noPopup,omitempty"`
+	NoSound  bool `json:"noSound,omitempty"`
 }
 
 func (p dmNotificationSettings) withDefaults() dmNotificationSettings {
@@ -2773,10 +2775,25 @@ func (p *dmNotificationSettings) normalize() {}
 func (a *app) dmNotificationRows(s *settingsUI) {
 	c, p := s.c, &a.dmPrefs
 	enabled := !p.Disabled
-	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览、声音和托盘未读提示", func() {
+	s.row("抖音私信桌面通知", "关闭后停止后台私信监听、未读红点与防撤回缓存", func() {
 		if ui.Switch(c.Key("dmNotifications"), &enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
 			p.Disabled = !enabled
 			a.syncDMWatch()
+		}
+	})
+	popup := !p.NoPopup
+	s.row("新私信弹窗提醒", "来新消息时显示右下角预览弹窗", func() {
+		if ui.Switch(c.Key("dmPopup"), &popup).Disabled(p.Disabled).Label(tl("新私信弹窗提醒开关")).Changed() {
+			p.NoPopup = !popup
+			if p.NoPopup {
+				a.closeDMTip()
+			}
+		}
+	})
+	sound := !p.NoSound
+	s.row("新私信声音提醒", "来新消息时播放提示音", func() {
+		if ui.Switch(c.Key("dmSound"), &sound).Disabled(p.Disabled).Label(tl("新私信声音提醒开关")).Changed() {
+			p.NoSound = !sound
 		}
 	})
 }

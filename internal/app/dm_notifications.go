@@ -274,33 +274,44 @@ func (a *app) receiveDMs(w *dmWatch, chats []dy.Chat, started time.Time) {
 	} else if count > 1 {
 		title = fmt.Sprintf(tl("%s · %d 条新私信"), name, count)
 	}
-	a.dmTip = &dmTip{
-		account: w.account,
-		target:  target,
-		avatar:  avatar,
-		title:   title,
-		body:    preview,
-		expires: a.clockNow().Add(8 * time.Second),
-	}
-	if avatar != "" && a.img != nil {
-		a.img.getSized(avatar, avatarEdge)
+	if !a.dmPrefs.NoPopup {
+		a.dmTip = &dmTip{
+			account: w.account,
+			target:  target,
+			avatar:  avatar,
+			title:   title,
+			body:    preview,
+			expires: a.clockNow().Add(8 * time.Second),
+		}
+		if avatar != "" && a.img != nil {
+			a.img.getSized(avatar, avatarEdge)
+		}
 	}
 	opts := mygo.NotificationOptions{ID: dmNoticePrefix + w.account + ":" + target, Title: rawStr(title), Body: rawStr(preview)}
 	if a.dmNotify != nil {
-		a.dmNotify(opts)
+		if !a.dmPrefs.NoPopup {
+			opts.Silent = a.dmPrefs.NoSound
+			a.dmNotify(opts)
+		}
 	} else {
 		if dmSoundPlaysSeparately {
 			opts.Silent = true
-			playDMNotifySound()
+			if !a.dmPrefs.NoSound {
+				playDMNotifySound()
+			}
+		} else {
+			opts.Silent = a.dmPrefs.NoSound
 		}
-		if runtime.GOOS == "windows" && a.win != nil {
-			a.showDMTipWindow()
-		} else if a.win != nil && mygo.NotificationsSupported() {
-			go func() {
-				if err := mygo.NewNotification(opts).ShowContext(w.ctx); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) && !errors.Is(err, context.Canceled) {
-					log.Printf("douyin: DM notification: %v", err)
-				}
-			}()
+		if !a.dmPrefs.NoPopup {
+			if runtime.GOOS == "windows" && a.win != nil {
+				a.showDMTipWindow()
+			} else if a.win != nil && mygo.NotificationsSupported() {
+				go func() {
+					if err := mygo.NewNotification(opts).ShowContext(w.ctx); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) && !errors.Is(err, context.Canceled) {
+						log.Printf("douyin: DM notification: %v", err)
+					}
+				}()
+			}
 		}
 	}
 }

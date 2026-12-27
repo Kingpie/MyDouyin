@@ -287,6 +287,14 @@ func TestDMNotificationSettings(t *testing.T) {
 	if _, ok := tt.Find("私信免打扰开关"); ok {
 		t.Fatal("quiet hours toggle should be removed")
 	}
+	click(t, tt, "新私信弹窗提醒开关")
+	if !a.dmPrefs.NoPopup {
+		t.Fatal("toggle did not disable DM popup")
+	}
+	click(t, tt, "新私信声音提醒开关")
+	if !a.dmPrefs.NoSound {
+		t.Fatal("toggle did not disable DM sound")
+	}
 	click(t, tt, "抖音私信桌面通知开关")
 	if !a.dmPrefs.Disabled {
 		t.Fatal("toggle did not disable DM notifications")
