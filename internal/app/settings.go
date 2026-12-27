@@ -98,6 +98,8 @@ type settings struct {
 	PipShape              string        `json:"pipShape,omitempty"`              // 小窗方向: "" follows the picture, "portrait" or "landscape" (#371)
 	CloseToTray           bool          `json:"closeToTray,omitempty"`           // 关闭窗口时缩到托盘 rather than quit
 	MinimizeToTray        bool          `json:"minimizeToTray,omitempty"`        // 最小化窗口时缩到托盘 (#362)
+	AutoStart             bool          `json:"autoStart,omitempty"`             // 开机自动启动
+	AutoStartMinimized    bool          `json:"autoStartMinimized,omitempty"`    // 开机启动时最小化到托盘
 	AlwaysShowTray        bool          `json:"alwaysShowTray,omitempty"`        // 托盘图标常驻 (#503)
 	TrayKeepsPlaying      bool          `json:"trayPlaying,omitempty"`           // 缩到托盘时继续播放 rather than pause (#362)
 	BlurAction            string        `json:"blurAction,omitempty"`            // 切走窗口时: "", "pause" or "pip" (#220)
@@ -276,6 +278,8 @@ func (s settings) equal(other settings) bool {
 		s.PipShape == other.PipShape &&
 		s.CloseToTray == other.CloseToTray &&
 		s.MinimizeToTray == other.MinimizeToTray &&
+		s.AutoStart == other.AutoStart &&
+		s.AutoStartMinimized == other.AutoStartMinimized &&
 		s.AlwaysShowTray == other.AlwaysShowTray &&
 		s.TrayKeepsPlaying == other.TrayKeepsPlaying &&
 		s.BlurAction == other.BlurAction &&
@@ -692,6 +696,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.closeToTray = s.CloseToTray
 	a.minimizeToTray, a.trayKeepsPlaying = s.MinimizeToTray, s.TrayKeepsPlaying
+	a.autoStart, a.autoStartMinimized = s.AutoStart, s.AutoStartMinimized
 	a.alwaysShowTray = s.AlwaysShowTray
 	if slices.ContainsFunc(blurActions, func(b struct{ value, label string }) bool { return b.value == s.BlurAction }) {
 		a.blurAction = s.BlurAction
@@ -898,6 +903,8 @@ func (a *app) current() settings {
 		PipShape:              a.pipShape,
 		CloseToTray:           a.closeToTray,
 		MinimizeToTray:        a.minimizeToTray,
+		AutoStart:             a.autoStart,
+		AutoStartMinimized:    a.autoStartMinimized,
 		AlwaysShowTray:        a.alwaysShowTray,
 		TrayKeepsPlaying:      a.trayKeepsPlaying,
 		BlurAction:            a.blurAction,
@@ -2533,6 +2540,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 		s.row("最小化窗口时缩到托盘", "最小化时也收进托盘；在托盘里不再按「切走窗口时」处理", func() {
 			ui.Switch(c.Key("minimizeToTray"), &a.minimizeToTray).Label(tl("最小化窗口时缩到托盘"))
 		})
+		a.autoStartRows(s)
 		s.row("托盘图标常驻", "启动后始终在系统托盘显示图标，关闭或恢复窗口后仍保持常驻", func() {
 			on := a.alwaysShowTray
 			if ui.Switch(c.Key("alwaysShowTray"), &on).Label(tl("托盘图标常驻开关")).Changed() {
@@ -2771,6 +2779,28 @@ func (p dmNotificationSettings) withDefaults() dmNotificationSettings {
 }
 
 func (p *dmNotificationSettings) normalize() {}
+
+var applyAutoStartFn = setOSAutoStart
+
+func (a *app) autoStartRows(s *settingsUI) {
+	c := s.c
+	s.row("开机自动启动", "登录 Windows 后自动运行 MyDouyin（后台接收私信提醒与防撤回）", func() {
+		if ui.Switch(c.Key("autoStart"), &a.autoStart).Label(tl("开机自动启动开关")).Changed() {
+			if err := applyAutoStartFn(a.autoStart, a.autoStartMinimized); err != nil {
+				a.toast = "设置开机启动失败：" + err.Error()
+			}
+		}
+	})
+	s.row("开机启动时最小化到右下角", "开机自动启动后直接隐藏到系统托盘，不弹出主窗口", func() {
+		if ui.Switch(c.Key("autoStartMinimized"), &a.autoStartMinimized).Disabled(!a.autoStart).Label(tl("开机启动最小化到托盘开关")).Changed() {
+			if a.autoStart {
+				if err := applyAutoStartFn(a.autoStart, a.autoStartMinimized); err != nil {
+					a.toast = "设置开机启动失败：" + err.Error()
+				}
+			}
+		}
+	})
+}
 
 func (a *app) dmNotificationRows(s *settingsUI) {
 	c, p := s.c, &a.dmPrefs

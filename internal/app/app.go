@@ -532,6 +532,7 @@ type app struct {
 	// trayKeepsPlaying keeps what plays playing there (#362).
 	// alwaysShowTray keeps the system tray icon resident from launch (#503).
 	minimizeToTray, trayKeepsPlaying bool
+	autoStart, autoStartMinimized      bool
 	alwaysShowTray                   bool
 	inTray                           bool          // the window is hidden in the tray (hideToTray)
 	awayStop                         chan struct{} // ends following the video while no frame does (followAway)
@@ -6073,6 +6074,9 @@ func Run() error {
 			}
 		}
 		a.syncDMWatch()
+		if slices.Contains(os.Args[1:], "--minimized") && a.autoStartMinimized {
+			a.hideToTray()
+		}
 		if launchNotice != "" {
 			if !a.openDMNotice(launchNotice) {
 				a.hgOpenReleaseNotice(launchNotice)
