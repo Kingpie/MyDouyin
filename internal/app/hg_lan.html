@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="红果短剧">
+<title>红果短剧 · 局域网</title>
+<style>
+  :root {
+    --bg: #0f1014;
+    --card: #181a21;
+    --raised: #22252f;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --accent: #ff4d3d;
+    --border: rgba(255,255,255,.08);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    min-height: 100vh;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(15,16,20,.92); backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .head-row { display: flex; align-items: center; gap: 10px; }
+  .brand { font-size: 17px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+  .search-form { flex: 1; display: flex; gap: 6px; }
+  .search-form input {
+    flex: 1; min-width: 0; height: 34px; border-radius: 17px;
+    border: 1px solid var(--border); background: var(--raised);
+    color: var(--text); padding: 0 12px; font-size: 14px; outline: none;
+  }
+  .search-form button {
+    height: 34px; padding: 0 12px; border-radius: 17px; border: 0;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 600;
+  }
+  .tabs { display: flex; gap: 8px; margin-top: 10px; }
+  .tab {
+    padding: 5px 14px; border-radius: 14px; font-size: 13px;
+    background: var(--raised); color: var(--muted); border: 0;
+  }
+  .tab.active { background: var(--accent); color: #fff; font-weight: 600; }
+  main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 28px); }
+  .grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .card {
+    background: var(--card); border-radius: 10px; overflow: hidden;
+    display: flex; flex-direction: column; cursor: pointer;
+    border: 1px solid var(--border);
+  }
+  .cover-wrap { position: relative; aspect-ratio: 3 / 4; background: #1c1e26; }
+  .cover-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .badge {
+    position: absolute; left: 6px; bottom: 6px;
+    background: rgba(0,0,0,.68); color: #fff;
+    font-size: 10px; padding: 2px 6px; border-radius: 6px;
+  }
+  .card-title {
+    font-size: 12.5px; line-height: 1.3; padding: 7px 6px 8px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .status { text-align: center; color: var(--muted); font-size: 13px; padding: 18px 0; }
+  .more-btn {
+    display: block; width: 100%; margin-top: 14px; height: 40px;
+    border-radius: 10px; border: 1px solid var(--border);
+    background: var(--raised); color: var(--text); font-size: 14px;
+  }
+  .hidden { display: none !important; }
+  /* Player view */
+  #player-view {
+    position: fixed; inset: 0; z-index: 40; background: var(--bg);
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 28px);
+  }
+  .p-head {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 10px;
+    padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+    background: rgba(15,16,20,.94); backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .icon-btn {
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--raised);
+    color: var(--text); font-size: 13px;
+  }
+  .p-title { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .video-box { background: #000; width: 100%; position: relative; }
+  video { width: 100%; max-height: 62vh; display: block; background: #000; }
+  .p-controls {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border);
+  }
+  .p-meta { padding: 12px; }
+  .p-meta h2 { margin: 0 0 6px; font-size: 16px; }
+  .p-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .ep-head { font-size: 13.5px; font-weight: 600; margin: 14px 0 8px; }
+  .ep-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ep-btn {
+    height: 36px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--raised); color: var(--text); font-size: 13px;
+  }
+  .ep-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px);
+    transform: translateX(-50%); background: rgba(30,32,40,.95);
+    color: #fff; padding: 8px 14px; border-radius: 18px;
+    font-size: 12.5px; z-index: 60; border: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="head-row">
+    <div class="brand">红果短剧</div>
+    <form class="search-form" id="search-form">
+      <input id="q" type="search" placeholder="搜索短剧、漫剧、演员…" enterkeyhint="search">
+      <button type="submit">搜索</button>
+    </form>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="discover">推荐</button>
+    <button class="tab" data-tab="rank">排行榜</button>
+  </div>
+</header>
+
+<main>
+  <div id="grid" class="grid"></div>
+  <div id="list-status" class="status">加载中…</div>
+  <button id="load-more" class="more-btn hidden">加载更多</button>
+</main>
+
+<div id="player-view" class="hidden">
+  <div class="p-head">
+    <button id="p-back" class="icon-btn">← 返回</button>
+    <div id="p-title" class="p-title"></div>
+  </div>
+  <div class="video-box">
+    <video id="video" controls playsinline webkit-playsinline preload="metadata"></video>
+  </div>
+  <div class="p-controls">
+    <button id="btn-prev" class="icon-btn">上一集</button>
+    <div id="ep-label" style="font-size:13px;color:var(--muted)">第 1 集</div>
+    <button id="btn-next" class="icon-btn">下一集</button>
+  </div>
+  <div class="p-meta">
+    <h2 id="s-title"></h2>
+    <p id="s-desc" class="p-desc"></p>
+    <div class="ep-head">选集</div>
+    <div id="ep-grid" class="ep-grid"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const state = {
+  tab: 'discover',
+  query: '',
+  cursor: '',
+  hasMore: false,
+  loading: false,
+  series: null,
+  episodes: [],
+  epIndex: -1,
+};
+
+const gridEl = document.getElementById('grid');
+const statusEl = document.getElementById('list-status');
+const moreEl = document.getElementById('load-more');
+const pvEl = document.getElementById('player-view');
+const videoEl = document.getElementById('video');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2400);
+}
+
+function imgURL(raw) {
+  if (!raw) return '';
+  return '/api/img?u=' + encodeURIComponent(raw);
+}
+
+function savedEp(seriesId) {
+  try { return parseInt(localStorage.getItem('hg-ep-' + seriesId) || '0', 10) || 0; }
+  catch { return 0; }
+}
+
+function saveEp(seriesId, idx) {
+  try { localStorage.setItem('hg-ep-' + seriesId, String(idx)); } catch {}
+}
+
+async function fetchList(reset) {
+  if (state.loading) return;
+  state.loading = true;
+  if (reset) {
+    state.cursor = '';
+    state.hasMore = false;
+    gridEl.innerHTML = '';
+    moreEl.classList.add('hidden');
+  }
+  statusEl.textContent = '加载中…';
+  statusEl.classList.remove('hidden');
+  try {
+    let url = '/api/discover?cursor=' + encodeURIComponent(state.cursor);
+    if (state.tab === 'rank') url = '/api/rank?cursor=' + encodeURIComponent(state.cursor);
+    if (state.tab === 'search') url = '/api/search?q=' + encodeURIComponent(state.query) + '&cursor=' + encodeURIComponent(state.cursor);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const items = data.items || [];
+    for (const s of items) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="cover-wrap">
+          <img loading="lazy" src="${imgURL(s.cover)}" alt="">
+          ${s.status ? `<div class="badge">${escapeHtml(s.status)}</div>` : ''}
+        </div>
+        <div class="card-title">${escapeHtml(s.title || '')}</div>
+      `;
+      card.onclick = () => openSeries(s.id, s.title);
+      gridEl.appendChild(card);
+    }
+    state.cursor = data.cursor || '';
+    state.hasMore = !!data.hasMore;
+    moreEl.classList.toggle('hidden', !state.hasMore);
+    if (gridEl.children.length === 0) {
+      statusEl.textContent = '暂无内容';
+    } else {
+      statusEl.classList.add('hidden');
+    }
+  } catch (e) {
+    statusEl.textContent = '加载失败：' + e.message;
+  } finally {
+    state.loading = false;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+async function openSeries(id, fallbackTitle) {
+  pvEl.classList.remove('hidden');
+  document.getElementById('p-title').textContent = fallbackTitle || '加载中…';
+  document.getElementById('s-title').textContent = fallbackTitle || '';
+  document.getElementById('s-desc').textContent = '正在获取选集…';
+  document.getElementById('ep-grid').innerHTML = '';
+  videoEl.removeAttribute('src');
+  videoEl.load();
+  try {
+    const res = await fetch('/api/series/' + encodeURIComponent(id));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    state.series = data.series;
+    state.episodes = data.episodes || [];
+    document.getElementById('p-title').textContent = data.series.title || fallbackTitle || '';
+    document.getElementById('s-title').textContent = data.series.title || fallbackTitle || '';
+    document.getElementById('s-desc').textContent = data.series.abstract || '';
+    renderEpisodes();
+    if (state.episodes.length > 0) {
+      const start = Math.min(savedEp(id), state.episodes.length - 1);
+      playEpisode(start);
+    } else {
+      document.getElementById('s-desc').textContent = '暂无可播放剧集';
+    }
+  } catch (e) {
+    document.getElementById('s-desc').textContent = '加载失败：' + e.message;
+  }
+}
+
+function renderEpisodes() {
+  const wrap = document.getElementById('ep-grid');
+  wrap.innerHTML = '';
+  state.episodes.forEach((ep, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'ep-btn' + (i === state.epIndex ? ' active' : '');
+    btn.textContent = ep.index > 0 ? String(ep.index) : String(i + 1);
+    btn.onclick = () => playEpisode(i);
+    wrap.appendChild(btn);
+  });
+}
+
+async function playEpisode(i) {
+  if (i < 0 || i >= state.episodes.length) return;
+  state.epIndex = i;
+  const ep = state.episodes[i];
+  if (state.series) saveEp(state.series.id, i);
+  const epNum = ep.index > 0 ? ep.index : i + 1;
+  document.getElementById('ep-label').textContent = `第 ${epNum} / ${state.episodes.length} 集`;
+  document.getElementById('btn-prev').disabled = i === 0;
+  document.getElementById('btn-next').disabled = i >= state.episodes.length - 1;
+  renderEpisodes();
+  showToast(`正在加载第 ${epNum} 集…`);
+  try {
+    const res = await fetch('/api/play/' + encodeURIComponent(ep.id));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data.url) throw new Error('无播放地址');
+    videoEl.src = data.url;
+    videoEl.play().catch(() => {});
+  } catch (e) {
+    showToast('播放失败：' + e.message);
+  }
+}
+
+videoEl.addEventListener('ended', () => {
+  if (state.epIndex + 1 < state.episodes.length) {
+    playEpisode(state.epIndex + 1);
+  }
+});
+
+document.getElementById('p-back').onclick = () => {
+  videoEl.pause();
+  videoEl.removeAttribute('src');
+  videoEl.load();
+  pvEl.classList.add('hidden');
+};
+document.getElementById('btn-prev').onclick = () => playEpisode(state.epIndex - 1);
+document.getElementById('btn-next').onclick = () => playEpisode(state.epIndex + 1);
+
+document.getElementById('load-more').onclick = () => fetchList(false);
+document.getElementById('search-form').onsubmit = (e) => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  state.tab = 'search';
+  state.query = q;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  fetchList(true);
+};
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.tab = btn.dataset.tab;
+    fetchList(true);
+  };
+});
+
+fetchList(true);
+</script>
+</body>
+</html>
