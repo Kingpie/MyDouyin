@@ -577,7 +577,9 @@ func filterSystemArgs(args []string) []string {
 		}
 		if strings.HasPrefix(arg, "-psn_") ||
 			strings.HasPrefix(arg, "-test.") ||
-			strings.HasPrefix(arg, resumeFlag) {
+			strings.HasPrefix(arg, resumeFlag) ||
+			arg == "--autostart" ||
+			arg == "--minimized" {
 			continue
 		}
 		// macOS LaunchServices / AppKit injects paired defaults such as

@@ -47,3 +47,13 @@ func TestAutoStartSettings(t *testing.T) {
 		t.Fatalf("reloaded: autoStart=%v minimized=%v", b.autoStart, b.autoStartMinimized)
 	}
 }
+
+func TestAutoStartCLIFlagsIgnored(t *testing.T) {
+	cmd, err := ParseCLI([]string{"--autostart", "--minimized"})
+	if err != nil {
+		t.Fatalf("ParseCLI(--autostart --minimized) error: %v", err)
+	}
+	if cmd.Kind != cliKindNone {
+		t.Fatalf("ParseCLI(--autostart --minimized) kind=%v, want cliKindNone", cmd.Kind)
+	}
+}
